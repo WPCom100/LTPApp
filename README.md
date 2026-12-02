@@ -146,6 +146,8 @@ shell exports.
 | `LTP_OCR_MODEL` | Optional | `claude-haiku-4-5-20251001` | Overrides the Claude model used for label OCR. Haiku is fast and cheap; only change if Anthropic deprecates the default. |
 | `LTP_CREW_PORTAL_ORIGIN` | Optional | (none) | The crew portal's own domain, e.g. `https://crew.luminarytechnology.productions` — a second custom domain on the same Railway service. When set, every crew-facing email link (invitations, resets, call sheets) is built on it, and requests arriving on that host get the crew identity: a bare visit lands on `#/crew-portal`, the tab and home-screen name read *LTP Crew*, and the PWA installs opening on the portal. Unset = crew links use the app origin. Setup: [docs/CREW_DOMAIN.md](docs/CREW_DOMAIN.md). |
 | `LTP_CREW_PORTAL_SENDER_EMAIL` | Optional | (none) | Which team member's Gmail sends the crew portal's **self-serve** emails — a crew member's own "Forgot your password?" and "Request access" (invitations and resets a producer sends from the roster go out as that producer). Must be a user who has signed in with Gmail connected. Unset = the most recently signed-in admin with Gmail connected. See [Crew portal](#crew-portal). |
+| `LTP_MCP_ENABLED` | Optional | (off) | `1` turns on the read-only Claude connector at `/mcp` and its sign-in at `/oauth/*`. Unset = every connector route returns 404. See [Claude connector](#claude-connector). |
+| `LTP_MCP_REDIRECT_URIS` | Optional | claude.ai + claude.com callbacks | Comma-separated redirect URIs a Claude client may register. Leave unset for Claude. |
 
 ## Inline add / edit on entity pickers
 
@@ -1264,6 +1266,23 @@ Public/Private pair (its Public Key → `LTP_VAPID_PUBLIC_KEY`, Private Key →
   `push_subscriptions` table (migration runs automatically on deploy). Dead
   subscriptions are pruned automatically when a push service reports them gone
   (HTTP 404/410).
+
+## Claude connector
+
+A read-only [MCP](https://modelcontextprotocol.io) endpoint that lets an admin's
+Claude read quotes, invoices, the crew schedule and crew requests. Full notes:
+[docs/CLAUDE_CONNECTOR.md](docs/CLAUDE_CONNECTOR.md).
+
+- **Turn on:** set `LTP_MCP_ENABLED=1` and redeploy. No new Google Cloud
+  redirect URI is needed: the connector signs in through the existing
+  `/auth/callback`.
+- **Connect:** in Claude, add a custom connector with the URL
+  `https://<your app domain>/mcp`. Claude sends you to LTPApp, you sign in with
+  Google, and an admin approves on the consent page.
+- **Revoke:** Settings → Claude Connector → Disconnect. Unsetting
+  `LTP_MCP_ENABLED` turns the whole thing off at once.
+- **Code:** `backend/mcp_auth.py` (OAuth 2.1 with PKCE, dynamic client
+  registration, token storage) and `backend/mcp_server.py` (the tools).
 
 ## API Endpoints
 

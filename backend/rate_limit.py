@@ -88,6 +88,14 @@ _RULES = [
     # 30/min is far above real scanning cadence (it only fires on barcode
     # misses) while capping a hostile/runaway client at pennies per minute.
     ("/api/scan",         30),
+    # Claude connector (backend/mcp_auth.py, backend/mcp_server.py). The OAuth
+    # surface is unauthenticated by nature (registration, the token exchange),
+    # so it gets the sign-in class of bucket; discovery is cheap metadata. /mcp
+    # itself is bearer-authenticated and a busy conversation makes a few tool
+    # calls a minute, so a generous ceiling that still stops a runaway loop.
+    ("/oauth",            30),
+    ("/.well-known",      60),
+    ("/mcp",             120),
 ]
 
 

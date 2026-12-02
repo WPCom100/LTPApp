@@ -1353,3 +1353,65 @@ class PayoutBillLine(Base):
     date = Column(String(10), nullable=False)           # ISO YYYY-MM-DD
     amount = Column(Float, nullable=True)
     tier = Column(String(20), nullable=True)
+
+
+# ── Claude connector (read-only MCP endpoint) ───────────────────────────────
+# Three tables back the OAuth 2.1 sign-in that lets claude.ai read this app
+# through a custom connector. See backend/mcp_auth.py (the authorization
+# server) and backend/mcp_server.py (the /mcp endpoint). Nothing here is ever
+# exposed through the CRUD factory; no endpoint returns a raw token.
+
+
+class McpClient(Base):
+    """An OAuth client registered through Dynamic Client Registration
+    (POST /oauth/register). In practice that's claude.ai each time a connector
+    is added. Public client — no secret — so PKCE carries the proof. Its
+    `redirect_uris` were checked against LTP_MCP_REDIRECT_URIS at registration
+    and are checked again on every authorize request."""
+    __tablename__ = "mcp_clients"
+
+    client_id = Column(String(64), primary_key=True)
+    client_name = Column(String(120), nullable=False, default="")
+    redirect_uris = Column(JSON, default=list)           # list[str] — exact-match redirect targets
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class McpGrant(Base):
+    """One approved connection: an admin said yes on the consent page and the
+    client exchanged the code. Every token hangs off a grant, so revoking the
+    grant (Settings → Claude Connector, or a refresh-token replay) kills them
+    all at once. A grant only ever carries the read-only scope."""
+    __tablename__ = "mcp_grants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    client_id = Column(String(64), ForeignKey("mcp_clients.client_id", ondelete="CASCADE"), nullable=False, index=True)
+    scope = Column(String(100), nullable=False, default="ltp.read")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class McpToken(Base):
+    """Authorization codes, access tokens and refresh tokens. Like `sessions`,
+    only the SHA-256 of the raw value is stored, so a database disclosure yields
+    nothing usable. `kind` ∈ {code, access, refresh}.
+
+    A code carries what the token exchange must re-check (client, redirect URI,
+    PKCE challenge, approving user) and has no grant yet — the grant is created
+    when the code is exchanged, so an abandoned consent leaves nothing in the
+    Settings list. Access and refresh tokens always carry their grant.
+    `consumed_at` marks a spent code or a rotated refresh token; presenting a
+    rotated refresh token again revokes the whole grant (OAuth 2.1 replay rule)."""
+    __tablename__ = "mcp_tokens"
+
+    token_hash = Column(String(64), primary_key=True)
+    kind = Column(String(10), nullable=False)            # {code, access, refresh}
+    grant_id = Column(Integer, ForeignKey("mcp_grants.id", ondelete="CASCADE"), nullable=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    client_id = Column(String(64), nullable=True)
+    redirect_uri = Column(Text, nullable=True)
+    code_challenge = Column(String(128), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

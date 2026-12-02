@@ -176,6 +176,9 @@
     // QuickBooks Online connection status (non-secret booleans + masked
     // metadata from /api/qbo/status). null while loading.
     var [qbo, setQbo] = useState(null);
+    // Claude connector (read-only MCP endpoint) status + approved connections
+    // from /api/mcp/status. null while loading, "forbidden" for non-admins.
+    var [mcp, setMcp] = useState(null);
     // Bump to force a re-render after clearing the (non-React) error-log global,
     // without writing a junk key into the persisted settings draft.
     var [, bumpErrLog] = useState(0);
@@ -303,6 +306,31 @@
         .catch(function() {});
     }
     useEffect(loadQbo, []);
+
+    function loadMcp() {
+      fetch("/api/mcp/status", { credentials: "include" })
+        .then(function(r) {
+          if (r.status === 403) return "forbidden";
+          return r.ok ? r.json() : null;
+        })
+        .then(function(s) { if (s) setMcp(s); })
+        .catch(function() {});
+    }
+    useEffect(loadMcp, []);
+    function revokeMcp(conn) {
+      setDlg({ title: "Disconnect Claude",
+        message: "Remove " + (conn.clientName || "this Claude connection") + "? It stops reading LTPApp right away. Connecting again means signing in and approving it again.",
+        variant: "danger", confirmLabel: "Disconnect",
+        onConfirm: function() {
+          fetch("/api/mcp/grants/" + encodeURIComponent(conn.id) + "/revoke", { method: "POST", credentials: "include" })
+            .then(function(r) {
+              setDlg(null); loadMcp();
+              if (window.LTP_toast) window.LTP_toast(r.ok ? "Claude disconnected" : "Disconnect failed",
+                r.ok ? { variant: "info" } : { message: "The server refused — try again.", variant: "error" });
+            })
+            .catch(function() { setDlg(null); loadMcp(); if (window.LTP_toast) window.LTP_toast("Disconnect failed", { message: "Could not reach the server — try again.", variant: "error" }); });
+        } });
+    }
 
     function connectQbo() { window.location.href = "/api/qbo/connect"; }
     // Income-account list refresh — explicitly button-driven (the chart of
@@ -704,6 +732,42 @@
           h("div", { style: { display: "flex", gap: 8, marginTop: 12 } },
             qbo.needsReconnect && h("button", { onClick: connectQbo, style: { background: "#2CA01C", border: "none", borderRadius: "6px", padding: "6px 14px", color: "#fff", fontSize: "11px", fontWeight: 700, fontFamily: "inherit", cursor: "pointer" } }, "Reconnect"),
             h("button", { onClick: disconnectQbo, style: { background: "transparent", border: "1px solid " + B.border, borderRadius: "6px", padding: "6px 14px", color: B.danger, fontSize: "11px", fontWeight: 600, fontFamily: "inherit", cursor: "pointer" } }, "Disconnect")))
+      ),
+
+      // ── Claude Connector ────────────────────────────────────────────────────
+      // Read-only MCP endpoint (backend/mcp_server.py) that lets an admin's
+      // Claude read quotes, invoices, the crew schedule and crew requests.
+      // Off unless LTP_MCP_ENABLED is set on the server. Each approved
+      // connection is listed here with a Disconnect that cuts it off at once.
+      h(AccordionSection, { title: "Claude Connector" },
+        h("div", { style: { fontSize: "11px", color: B.textMut, marginBottom: 12, lineHeight: 1.5 } },
+          "Lets Claude read your quotes, invoices, crew schedule and crew requests. It can't change anything, and it never sees client share links, crew request links or QuickBooks and Gmail sign-ins. Only admins can connect it, by signing in with Google and approving."),
+        mcp === null && h("div", { style: { fontSize: "11px", color: B.textMut, fontStyle: "italic" } }, "Checking connector…"),
+        mcp === "forbidden" && h("div", { style: { fontSize: "11px", color: B.textMut } }, "Only admins can see or manage Claude connections."),
+        mcp && mcp !== "forbidden" && !mcp.enabled && h("div", { style: { background: B.warn + "10", border: "1px solid " + B.warn + "33", borderRadius: "6px", padding: "8px 12px", fontSize: "11px", color: B.warn, marginBottom: 10, lineHeight: 1.5 } },
+          "The connector is off. Set LTP_MCP_ENABLED=1 on the server and redeploy to turn it on."),
+        mcp && mcp !== "forbidden" && mcp.enabled && h("div", { style: { background: B.raised, border: "1px solid " + B.border, borderRadius: "6px", padding: "12px 14px", marginBottom: 10 } },
+          h("div", { style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 6 } },
+            h("span", { style: { width: 8, height: 8, borderRadius: "50%", background: B.success, display: "inline-block" } }),
+            h("span", { style: { fontSize: "12px", fontWeight: 700, color: B.text } }, "On")),
+          h("div", { style: { fontSize: "11px", color: B.textMut, lineHeight: 1.6 } },
+            "In Claude, add a custom connector with this URL: ",
+            h("span", { style: { color: B.textSec, fontFamily: "monospace", userSelect: "all" } }, mcp.connectorUrl))),
+        mcp && mcp !== "forbidden" && Array.isArray(mcp.connections) && (
+          mcp.connections.length === 0
+            ? (mcp.enabled && h("div", { style: { fontSize: "11px", color: B.textMut, fontStyle: "italic" } }, "No Claude connections yet."))
+            : h("div", { style: { display: "flex", flexDirection: "column", gap: 8 } },
+                mcp.connections.map(function(c) {
+                  return h("div", { key: c.id,
+                    style: { background: B.raised, border: "1px solid " + B.border, borderRadius: "6px", padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 } },
+                    h("div", { style: { flex: 1, minWidth: 0 } },
+                      h("div", { style: { fontSize: "12px", fontWeight: 600, color: B.text } }, c.clientName || "Claude"),
+                      h("div", { style: { fontSize: "10px", color: B.textMut, lineHeight: 1.5 } },
+                        "Approved by " + (c.approvedBy || "an admin") + (c.approvedAt ? " on " + c.approvedAt.substring(0, 10) : ""),
+                        " · ", c.lastUsedAt ? "last used " + c.lastUsedAt.substring(0, 10) : "not used yet")),
+                    h("button", { onClick: function() { revokeMcp(c); },
+                      style: { background: "transparent", border: "1px solid " + B.border, borderRadius: "6px", padding: "6px 14px", color: B.danger, fontSize: "11px", fontWeight: 600, fontFamily: "inherit", cursor: "pointer" } }, "Disconnect"));
+                })))
       ),
 
       // ── Crew Payouts & Pay Periods ──────────────────────────────────────────

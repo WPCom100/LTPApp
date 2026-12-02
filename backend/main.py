@@ -28,6 +28,10 @@ from backend.routes.email import email_router
 from backend.routes.qbo import qbo_router
 from backend.routes.push import push_router
 from backend.routes.scan import scan_router
+from backend.mcp_auth import grants_router as mcp_grants_router
+from backend.mcp_auth import oauth_router as mcp_oauth_router
+from backend.mcp_auth import well_known_router as mcp_well_known_router
+from backend.mcp_server import mcp_router
 from backend.rate_limit import RateLimitMiddleware
 from backend.csrf import CsrfOriginMiddleware
 from backend.env import env_flag, env_int
@@ -673,6 +677,14 @@ app.include_router(push_router)
 # reads the serial printed under a barcode when the bars won't decode. Feature-
 # flagged on ANTHROPIC_API_KEY. See backend/routes/scan.py.
 app.include_router(scan_router)
+# Claude connector (read-only MCP): OAuth discovery + sign-in, the /mcp
+# endpoint itself, and the admin's Settings → Claude Connector API. All of the
+# public ones 404 unless LTP_MCP_ENABLED is set. See backend/mcp_auth.py,
+# backend/mcp_server.py and docs/CLAUDE_CONNECTOR.md.
+app.include_router(mcp_well_known_router)
+app.include_router(mcp_oauth_router)
+app.include_router(mcp_router)
+app.include_router(mcp_grants_router)
 
 
 # ── Static frontend serving ─────────────────────────────────────────────────
@@ -955,7 +967,7 @@ async def serve_frontend(full_path: str, request: Request):
     # Anything under api/, auth/, or pdf/ that didn't match the routers
     # above is a genuinely unknown endpoint — 404 instead of returning
     # index.html, which would otherwise mask typos.
-    if full_path.startswith("api/") or full_path.startswith("auth/") or full_path.startswith("pdf/"):
+    if full_path.startswith(("api/", "auth/", "pdf/", "oauth/", ".well-known/")) or full_path == "mcp":
         return Response(status_code=404)
 
     static = _resolve_static(full_path)
