@@ -445,7 +445,9 @@
 // fold while the bar vanished, and read as a dead button beside one that
 // worked. The bar's tap now aligns the card to the top so the open panel fits
 // on the screen. crew-view.js.
-var CACHE_VERSION = 'ltp-shell-v126';
+// v127: Settings → Claude Connector: whether the read-only Claude connector is
+// on, its URL, and each approved connection with a Disconnect. settings.js.
+var CACHE_VERSION = 'ltp-shell-v127';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',
