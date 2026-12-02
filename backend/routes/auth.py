@@ -88,6 +88,20 @@ def _clear_session_cookie(response: Response, request: Request | None = None) ->
 
 # ── Routes ─────────────────────────────────────────────────────────────────
 
+_NEXT_SESSION_KEY = "ltp_next"
+
+
+def _safe_next(nxt) -> bool:
+    """A post-sign-in return path is honoured only for the Claude connector's
+    consent page: same-origin, a path (never a scheme or //host), and under
+    /oauth/authorize. Everything else falls back to "/"."""
+    if not isinstance(nxt, str) or len(nxt) > 4096:
+        return False
+    if "\\" in nxt or any(ord(ch) < 32 for ch in nxt):
+        return False
+    return nxt == "/oauth/authorize" or nxt.startswith("/oauth/authorize?")
+
+
 @router.get("/login")
 async def login(request: Request):
     """Kick off Google OAuth. Authlib generates and stores state + nonce in
@@ -107,6 +121,14 @@ async def login(request: Request):
             status_code=500,
             detail="LTP_OAUTH_REDIRECT_URI is not configured on the server",
         )
+    # Where to land after sign-in. Only the Claude connector's consent page may
+    # ask (backend/mcp_auth.py sends the admin here, then back); anything else
+    # is ignored so this can't become an open redirect.
+    nxt = request.query_params.get("next", "")
+    if _safe_next(nxt):
+        request.session[_NEXT_SESSION_KEY] = nxt
+    else:
+        request.session.pop(_NEXT_SESSION_KEY, None)
     return await oauth.google.authorize_redirect(
         request,
         redirect_uri,
@@ -250,7 +272,8 @@ async def callback(request: Request, db: AsyncSession = Depends(get_db)):
     db.add(session_row)
     await db.flush()
 
-    response = RedirectResponse(url="/", status_code=302)
+    nxt = request.session.pop(_NEXT_SESSION_KEY, None)
+    response = RedirectResponse(url=nxt if _safe_next(nxt) else "/", status_code=302)
     _set_session_cookie(response, session_token, request)
     return response
 

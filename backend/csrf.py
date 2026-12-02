@@ -23,6 +23,14 @@ from urllib.parse import urlparse
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
 
+# Exact paths that never read the session cookie, so a forged cross-site post
+# gains nothing there: the Claude connector's bearer-token endpoint and its
+# OAuth token / registration / revocation endpoints (backend/mcp_auth.py,
+# backend/mcp_server.py), which authenticate with PKCE or a bearer token.
+# Exempt so a client that does send an Origin isn't refused. The consent post,
+# POST /oauth/authorize, DOES use the cookie and is deliberately not listed.
+_NO_COOKIE_PATHS = frozenset({"/mcp", "/oauth/token", "/oauth/register", "/oauth/revoke"})
+
 
 def _allowed_hosts(request_host: str) -> set:
     """Hosts that may originate a state-changing request: the configured app
@@ -60,6 +68,8 @@ class CsrfOriginMiddleware:
 
         method = scope.get("method", "GET").upper()
         if method in _SAFE_METHODS:
+            return await self.app(scope, receive, send)
+        if scope.get("path", "") in _NO_COOKIE_PATHS:
             return await self.app(scope, receive, send)
 
         # Single-valued headers we care about; latin-1 is the HTTP header charset.
