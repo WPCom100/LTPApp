@@ -427,8 +427,8 @@ def test_edit_sessions_are_cleaned_up(client):
 
 # ── Confirm accepted crew (the one edit that emails) ────────────────────────
 
-PROJ_CONF = 17303
-PROJ_QUIET = 17304
+PROJ_CONF = 17901  # clear of ids create_project hands out (max + 1)
+PROJ_QUIET = 17902
 REQ_CONF = 17501
 REQ_QUIET = 17502
 REQ_CONF_TOKEN = "mcpw-confirm-request-token-" + "c" * 20
