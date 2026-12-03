@@ -1,8 +1,10 @@
 # Claude connector
 
-LTPApp can act as a **read-only** [MCP](https://modelcontextprotocol.io) server,
-so an admin can ask Claude about quotes, invoices, crew scheduling and crew
-requests and get answers from the live database.
+LTPApp can act as an [MCP](https://modelcontextprotocol.io) server, so an admin
+can ask Claude about quotes, invoices, crew scheduling and crew requests and get
+answers from the live database. With **Allow edits** switched on for a
+connection, Claude can also create and change records through the app's own
+flow (see [What Claude can edit](#what-claude-can-edit)).
 
 ## What Claude can read
 
@@ -15,8 +17,60 @@ requests and get answers from the live database.
 | `get_invoice` | One invoice with sections, line items, totals and its payments. |
 | `get_crew_schedule` | Shifts and positions in a date range (default today to two weeks out, at most 120 days), with who is booked and each position's status, plus flat-rate positions. Filters: project, crew member, open positions only. |
 | `list_crew_requests` | Crew requests with the crew member, project, status, comment, and the shifts each covers. Filters: status, project, crew member, search. |
+| `search_catalog` | Services (labor roles and rates), products, fees and rental equipment with their ids. `company_id` adds that client's negotiated service rates. |
+| `find_people` | Companies, client contacts and crew members with their ids. |
 
-Every tool is marked read-only. There are no tools that write.
+Quote and invoice reads include each section's and line's id, and the schedule
+read includes each shift's id and each position's service id, so an edit can
+name exactly what it changes.
+
+## What Claude can edit
+
+Off by default. An admin turns it on per connection in **Settings → Claude
+Connector → Allow edits**. While it's off, every edit tool answers that edits
+are switched off and changes nothing.
+
+| Tool | What it does |
+|---|---|
+| `create_company` | A client or vendor company, with the company form's defaults. Refuses an existing name unless `allow_duplicate`. |
+| `create_contact` | A client contact. Name, email, phone and role required, as in the form. Refuses a likely duplicate unless `allow_duplicate`. |
+| `create_crew` | A crew roster member (active). **No crew portal invitation is sent.** |
+| `create_project` / `update_project` | A job, as the project form saves it. Date changes are refused if scheduled days would fall outside, and quotes priced on the old dates are reported. |
+| `edit_schedule` | Add or move days, add positions, assign or release crew, saved like the Schedule Builder. Crew conflicts stop the save until `confirm_conflicts`. Crew who would normally get a notice are named; nothing is sent or queued. |
+| `book_crew_directly` | Labor's "Book directly": positions confirmed and pay locked, no email. |
+| `withdraw_crew_request` | Withdraws a still-pending request and reopens its positions, without emailing the crew member. |
+| `create_quote`, `add_quote_items`, `edit_quote_line`, `update_quote` | Draft quotes: header, catalog lines priced as the Add Item picker prices them (client rates, rental dates), line changes, discount. |
+| `add_schedule_labor` | The Schedule Builder's Send to Quote / Invoice: the saved schedule priced into labor lines on a new or existing draft. |
+| `create_invoice_from_quote` | Create Invoice on an accepted quote (optionally Mark All Delivered first); marks the lines invoiced on the quote. |
+| `create_invoice`, `add_invoice_items`, `edit_invoice_line` | Blank draft invoices and their lines. |
+
+Every edit tool takes `dry_run`, which builds the change and reports it without
+saving.
+
+### How edits follow the app's flow
+
+1. **Built by the app's own code.** Lines, schedule change logs, labor
+   documents, invoices drawn from quotes and the pay lock on a direct booking
+   are built by the same JavaScript the screens run (`components/domain-*.js`),
+   executed under Node by `backend/flows/runner.js`. Production installs Node
+   through `nixpacks.toml`.
+2. **Saved through the app's own routes.** `backend/mcp_writes.py` calls
+   `POST`/`PUT /api/...` and `/api/crew-requests/...` in-process, signed in as
+   the admin who connected Claude through a ten-minute session that is deleted
+   afterwards. Every server guard applies: validation, foreign keys, the
+   If-Match freshness check, crew-integrity guards, the paid-day lock (the
+   override is never sent), rental-booking reconciliation and live sync to open
+   windows.
+3. **Drafts only** for quotes and invoices. Cancelled calls and positions and
+   days signed off for payroll are refused.
+4. **Marked.** New history entries end "(via Claude)" and carry
+   `via: "claude"`; the server stamps the admin's name as for any save.
+
+### What stays out
+
+Sending quotes or invoices (Gmail and QuickBooks), QuickBooks sales tax and
+sync, crew requests and notices by email, crew portal invitations, deletes, and
+cancelling bookings that carry pay. Those stay in the app.
 
 ## What Claude never sees
 

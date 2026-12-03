@@ -437,49 +437,13 @@
   //
   // o: { projectId, contactId, posIds, fromStatuses, crewName, message, cat,
   //      services, clientRates, contacts }
+  // The confirm itself — status, pay lock, history entry — is built by
+  // components/domain-flows.js::LTP_confirmPositions, the same code the Claude
+  // connector books crew directly with.
   function confirmPositionsLocal(setProjects, o) {
-    var ids = {}; (o.posIds || []).forEach(function(id) { ids[id] = true; });
-    var from = {}; (o.fromStatuses || []).forEach(function(st) { from[st] = true; });
     setProjects(function(prev) {
       return prev.map(function(p) {
-        if (p.id !== o.projectId) return p;
-        var changed = 0;
-        var confirmDates = {};
-        var confirmedFlat = [];
-        var updated = Object.assign({}, p, { schedule: (p.schedule || []).map(function(s) {
-          return Object.assign({}, s, { positions: (s.positions || []).map(function(ps) {
-            if (ids[ps.id] && from[ps.status] && ps.crewId === o.contactId) {
-              changed++;
-              if (s.date) confirmDates[s.date] = true;
-              return Object.assign({}, ps, { status: "confirmed" });
-            }
-            return ps;
-          })});
-        }), fixedPositions: (p.fixedPositions || []).map(function(ps) {
-          if (ids[ps.id] && from[ps.status] && ps.crewId === o.contactId) {
-            changed++;
-            confirmedFlat.push(ps.id);
-            return Object.assign({}, ps, { status: "confirmed" });
-          }
-          return ps;
-        }) });
-        if (changed > 0) {
-          var lockedAt = new Date().toISOString();
-          updated = Object.assign({}, updated, { schedule: window.LTP_stampPay(
-            updated.schedule, o.contactId, svcsFor(o.services, o.clientRates, p), window.LTP_crewMinMap(o.contacts),
-            lockedAt, Object.keys(confirmDates)) });
-          // A flat-rate position locks the fee agreed at hire the same way a day
-          // locks its computed pay (LTP_stampFixedPay).
-          if (confirmedFlat.length) {
-            updated = Object.assign({}, updated, { fixedPositions: window.LTP_stampFixedPay(updated.fixedPositions, o.contactId, lockedAt, confirmedFlat) });
-          }
-          var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
-            type: "saved", user: (window.LTP_CURRENT_USER || "User"),
-            message: o.message + ": " + o.crewName + " (" + changed + " position" + (changed > 1 ? "s" : "") + ")",
-            changes: [{ cat: o.cat, detail: o.crewName + " → confirmed across " + changed + " position" + (changed > 1 ? "s" : "") }] };
-          updated = Object.assign({}, updated, { scheduleActivity: (updated.scheduleActivity || []).concat([actEntry]) });
-        }
-        return updated;
+        return p.id === o.projectId ? window.LTP_confirmPositions(p, o) : p;
       });
     });
   }

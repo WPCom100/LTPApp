@@ -327,15 +327,14 @@
     // Fee add helpers. Fee lines carry the catalog default amount as unitPrice;
     // the price is then edited DIRECTLY on the line (adjustedPrice stays null),
     // so a fee never registers as a line adjustment. Custom fees have feeId null.
+    // Line shapes: components/domain-flows.js::LTP_invoiceCatalogLine.
     function addFee(f) {
-      onAdd({ id: genId("item"), type: "fee", feeId: f.id, name: f.name, category: f.category || "", unit: f.unit || "flat", qty: 1,
-              unitPrice: Number(f.unitPrice) || 0, adjustedPrice: null, cost: Number(f.cost) || 0, notes: "", deliveredQty: 0, invoicedQty: 0 });
+      onAdd(window.LTP_invoiceCatalogLine("fee", f));
     }
     function addCustomFee() {
       var nm = feeName.trim();
       if (!nm) return;
-      onAdd({ id: genId("item"), type: "fee", feeId: null, name: nm, category: "", unit: "flat", qty: 1,
-              unitPrice: Number(feeAmount) || 0, adjustedPrice: null, cost: 0, notes: "", deliveredQty: 0, invoicedQty: 0 });
+      onAdd(window.LTP_invoiceCatalogLine("customFee", { name: nm, amount: feeAmount }));
       setFeeName(""); setFeeAmount("");
     }
 
@@ -356,7 +355,7 @@
         h("div", { style: { maxHeight: isMobile ? "calc(var(--app-h, 100dvh) - 220px)" : 350, overflowY: "auto", display: "flex", flexDirection: "column", gap: 3 } },
           filterList(equipment || [], ["name", "category", "subcategory"]).slice(0, 60).map(function(eq) {
             return h("div", { key: eq.id, onClick: function() {
-                onAdd({ id: genId("item"), type: "equipment", equipmentId: eq.id, name: eq.name, qty: 1, unitPrice: (eq.rates && eq.rates.threeDay) || 0, adjustedPrice: null, cost: 0, notes: "", deliveredQty: 0, invoicedQty: 0 });
+                onAdd(window.LTP_invoiceCatalogLine("equipment", eq));
               },
               style: { background: B.raised, border: "1px solid " + B.border, borderRadius: "4px", padding: "8px 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 10 },
               onMouseOver: function(e) { e.currentTarget.style.borderColor = B.accent; },
@@ -378,11 +377,7 @@
             // base Sale Price applies only to variant-less products) — same
             // fan-out as the quote builder's product picker.
             function addRow(variant) {
-              onAdd({ id: genId("item"), type: "product", productId: p.id,
-                      productVariantId: variant ? variant.id : null,
-                      name: window.LTP_productVariantName(p, variant), qty: 1,
-                      unitPrice: variant ? variant.unitPrice : (p.unitPrice || 0), adjustedPrice: null,
-                      cost: variant ? variant.cost : (p.cost || 0), notes: "", deliveredQty: 0, invoicedQty: 0 });
+              onAdd(window.LTP_invoiceCatalogLine("product", p, { variant: variant }));
             }
             var rowStyle = { background: B.raised, border: "1px solid " + B.border, borderRadius: "4px", padding: "8px 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 10 };
             var hover = {
@@ -443,8 +438,7 @@
             return h("div", { key: s.id, onClick: function() {
                 // An hourly role lands as an hourly line, a day-rate role as a
                 // day line — priced off the maps the rate-type switch uses.
-                var rt = s.hourly ? "hourly" : "day", maps = window.LTP_serviceRateMaps(s);
-                onAdd({ id: genId("item"), type: "service", serviceId: s.id, name: s.role + " \u2014 " + s.description, rateType: rt, qty: 1, unitPrice: maps.priceMap[rt] || 0, adjustedPrice: null, cost: maps.costMap[rt] || 0, notes: "", deliveredQty: 0, invoicedQty: 0 });
+                onAdd(window.LTP_invoiceCatalogLine("service", s));
               },
               style: { background: B.raised, border: "1px solid " + B.border, borderRadius: "4px", padding: "8px 12px", cursor: "pointer", display: "flex", alignItems: "center", gap: 10 },
               onMouseOver: function(e) { e.currentTarget.style.borderColor = B.accent; },
@@ -506,7 +500,7 @@
           style: { width: "100%", boxSizing: "border-box", background: B.raised, border: "1px solid " + B.border, borderRadius: "6px", padding: "8px 12px", color: B.text, fontSize: "12px", lineHeight: 1.5, fontFamily: "inherit", outline: "none", resize: "vertical", marginBottom: 10 } }),
         h(window.Btn, { small: true, disabled: !window.LTP_noteHasText(noteText), onClick: function() {
           if (!window.LTP_noteHasText(noteText)) return;
-          onAdd({ id: genId("item"), type: "note", text: window.LTP_noteText(noteText) });
+          onAdd(window.LTP_invoiceCatalogLine("note", { text: noteText }));
           setNoteText("");
         } }, "Add Note"))
     );
@@ -774,23 +768,9 @@
   // props at all — only the file-scope net30/genId/todayISO helpers — so they
   // were inside InvoiceBuilder purely because that is where they were written.
   function emptyInvoice() {
-    var today = todayISO();
-    return {
-      id: null, quoteId: null,
-      // projectId is the PRIMARY project; projectIds is every project this
-      // invoice bills work for (see window.LTP_docProjectIds in theme.js).
-      clientType: "company", companyId: null, clientContactId: null, projectId: null, projectIds: [],
-      customName: "", status: "draft",
-      invoiceDate: today, createdDate: today, sentDate: null, dueDate: net30(today), paidDate: null,
-      globalDiscount: { type: "none", value: 0 },
-      sections: [{ id: genId("sec"), label: "Items", customDates: false, startDate: "", endDate: "", items: [] }],
-      notes: window.LTP_DEFAULT_INVOICE_NOTES || "",
-      // "" = follow the workspace / built-in terms. Only set once a producer
-      // edits this document's own wording. See window.LTP_docTerms in theme.js.
-      terms: "",
-      payments: [],
-      activity: [{ id: genId("act"), date: today, time: new Date().toTimeString().substring(0,5), type: "created", message: "Invoice created", user: (window.LTP_CURRENT_USER || "User") }],
-    };
+    // components/domain-flows.js::LTP_newInvoiceDraft — the same blank the
+    // Claude connector starts a new invoice from.
+    return window.LTP_newInvoiceDraft();
   }
 
   function cloneInvoice(inv) {
@@ -1849,10 +1829,9 @@
         showAlert("Invalid Dates", "Due date (" + fmt(draft.dueDate) + ") is before the invoice date (" + fmt(draft.invoiceDate) + "). Please fix before saving.");
         return;
       }
-      var changes = window.LTP_invoiceChanges(cleanRef.current, draft, projects, companies);
-      var changeCount = changes ? changes.length : 0;
-      var saveMsg = "Invoice saved" + (changeCount > 0 ? " (" + changeCount + " change" + (changeCount > 1 ? "s" : "") + ")" : "");
-      var saveEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0,5), type: "saved", message: saveMsg, user: (window.LTP_CURRENT_USER || "User"), changes: changes };
+      // The entry is built by components/domain-flows.js::LTP_invoiceSaveRecord,
+      // which the Claude connector saves an invoice with too.
+      var saveEntry = window.LTP_invoiceSaveRecord(cleanRef.current, draft, projects, companies).entry;
       // What the labor review applied and kept this session, one entry per
       // project (components/labor-sync.js).
       var laborEntries = laborSync.takeActivity({ date: saveEntry.date, time: saveEntry.time, user: saveEntry.user });

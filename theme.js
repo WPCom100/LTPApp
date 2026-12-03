@@ -111,3 +111,26 @@ window.LTP_MODULES = [
   { id: "labor",     label: "Labor"      },
   { id: "settings",  label: "Settings"   },
 ];
+
+// Moved from components/ui.js: pure, and needed by the server-side runner
+// (backend/flows/runner.js) that applies the contact form's checks.
+// ── Phone formatting ─────────────────────────────────────────────────────
+window.LTP_formatPhone = function(raw) {
+  if (!raw) return "";
+  var digits = raw.replace(/\D/g, "");
+  if (digits.length === 11 && digits[0] === "1") digits = digits.substring(1);
+  if (digits.length === 10) return "(" + digits.substring(0, 3) + ") " + digits.substring(3, 6) + "-" + digits.substring(6);
+  if (digits.length === 7) return digits.substring(0, 3) + "-" + digits.substring(3);
+  return raw; // return as-is if we can't parse it
+};
+
+window.LTP_isValidEmail = function(email) {
+  if (!email) return true; // empty is OK (not required by default)
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+};
+
+window.LTP_isValidPhone = function(phone) {
+  if (!phone) return true;
+  var digits = phone.replace(/\D/g, "");
+  return digits.length === 7 || digits.length === 10 || digits.length === 11;
+};

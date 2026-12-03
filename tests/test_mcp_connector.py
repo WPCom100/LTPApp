@@ -1,5 +1,5 @@
-"""Claude connector — OAuth sign-in (backend/mcp_auth.py) + read-only /mcp
-(backend/mcp_server.py).
+"""Claude connector — OAuth sign-in (backend/mcp_auth.py) + the read tools of
+/mcp (backend/mcp_server.py). The edit tools: tests/test_mcp_writes.py.
 
 Covers:
   - the master switch: every public connector route 404s while
@@ -411,10 +411,12 @@ def test_initialize_and_tools_list(client):
                     headers={"Authorization": f"Bearer {t}"})
     assert n.status_code == 202
     tools = _rpc(client, t, "tools/list").json()["result"]["tools"]
-    names = {x["name"] for x in tools}
-    assert names == {"list_projects", "list_quotes", "get_quote", "list_invoices", "get_invoice",
-                     "get_crew_schedule", "list_crew_requests"}
-    assert all(x["annotations"]["readOnlyHint"] is True for x in tools)
+    reads = {x["name"] for x in tools if x["annotations"]["readOnlyHint"] is True}
+    assert reads == {"list_projects", "list_quotes", "get_quote", "list_invoices", "get_invoice",
+                     "get_crew_schedule", "list_crew_requests", "search_catalog", "find_people"}
+    # The edit tools (backend/mcp_writes.py) are listed as such; tests/test_mcp_writes.py covers them.
+    from backend.mcp_writes import WRITE_TOOLS
+    assert {x["name"] for x in tools} - reads == set(WRITE_TOOLS)
     assert _rpc(client, t, "resources/list").json()["error"]["code"] == -32601
 
 
@@ -429,7 +431,7 @@ def test_quote_tools_totals_and_redaction(client):
     assert full["totals"]["afterLineAdjustments"] == 650.0
     assert full["totals"]["discount"] == 65.0 and full["totals"]["taxCalculated"] is False
     items = full["sections"][0]["items"]
-    assert items[1]["price"] == 250.0 and items[2] == {"type": "note", "text": "Power by venue"}
+    assert items[1]["price"] == 250.0 and {k: v for k, v in items[2].items() if k != "lineId"} == {"type": "note", "text": "Power by venue"}
     blob = repr(full)
     assert "mcp-quote-share-token-secret" not in blob and "203.0.113.9" not in blob and "Mozilla" not in blob
     assert full["recentActivity"][0]["message"] == "Client opened the quote"
