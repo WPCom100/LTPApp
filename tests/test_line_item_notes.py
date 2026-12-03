@@ -245,8 +245,9 @@ def test_shared_editable_note_row_exists_and_uses_a_textarea():
 
 
 def test_both_builders_route_notes_through_the_shared_row():
-    # The quote builder's Add Note builds its line with the shared
-    # LTP_catalogLine("note", ...) (components/domain-flows.js, which the
+    # Both builders' Add Note build their line with the shared
+    # LTP_catalogLine / LTP_invoiceCatalogLine("note", ...)
+    # (components/domain-flows.js, which the
     # Claude connector's edit tools also run), and that is where the text is
     # normalised with LTP_noteText.
     flows = _read("components", "domain-flows.js")
@@ -254,7 +255,8 @@ def test_both_builders_route_notes_through_the_shared_row():
     for mod in ("quotes-builder.js", "invoices.js"):
         src = _read("modules", mod)
         assert "window.LTPNoteLineRow" in src, mod
-        assert "window.LTP_noteText(" in src or 'LTP_catalogLine("note"' in src, mod
+        assert ("window.LTP_noteText(" in src or 'LTP_catalogLine("note"' in src
+                or 'LTP_invoiceCatalogLine("note"' in src), mod
         assert "window.LTP_noteHasText(" in src, mod
 
 
