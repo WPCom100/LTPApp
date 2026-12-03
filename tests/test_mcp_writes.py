@@ -10,6 +10,9 @@ Covers:
     "(via Claude)"; a crew conflict stops the save until confirm_conflicts
   - a direct crew booking is a silent, already-accepted request with the
     positions confirmed, and nothing emailed
+  - confirm_crew: accepted → confirmed like Labor's Confirm, then the app's own
+    crewConfirmed email through the notify route (stubbed here), listing only
+    the shifts the crew member now holds; notify false sends nothing
   - draft quotes: created, lines priced from the catalog, a line changed, the
     discount set; dry_run saves nothing; a sent quote is refused
   - labor priced from the schedule onto a new draft quote
@@ -420,3 +423,105 @@ def test_edit_sessions_are_cleaned_up(client):
     _call(client, t, "create_company", {"name": "Session Check Co", "dry_run": True})
     _call(client, t, "update_project", {"project_id": PROJ, "site_instructions": "Use the loading dock"})
     assert asyncio.run(count()) == before
+
+
+# ── Confirm accepted crew (the one edit that emails) ────────────────────────
+
+PROJ_CONF = 17303
+PROJ_QUIET = 17304
+REQ_CONF = 17501
+REQ_QUIET = 17502
+REQ_CONF_TOKEN = "mcpw-confirm-request-token-" + "c" * 20
+C1 = (D0 + timedelta(days=5)).isoformat()
+C2 = (D0 + timedelta(days=6)).isoformat()
+
+
+def _seed_confirm():
+    from backend.database import async_session
+
+    async def seed():
+        async with async_session() as db:
+            if await db.get(models.Project, PROJ_CONF):
+                return
+            def day(sid, d, pid, crew, status):
+                return {"id": sid, "title": "Service", "date": d, "endDate": d, "time": "08:00", "endTime": "12:00",
+                        "positions": [{"id": pid, "role": "A1", "serviceId": SVC_A1, "crewId": crew, "status": status}]}
+            db.add(models.Project(id=PROJ_CONF, name="FUMC December Sound", company_id=CO_OTHER, category="Labor",
+                                  status="upcoming", start_date=C1, end_date=C2,
+                                  schedule=[day("c-s1", C1, "c-p1", CREW_A, "accepted"),
+                                            day("c-s2", C2, "c-p2", CREW_A, "accepted"),
+                                            # On the request, but since released: not his any more.
+                                            day("c-s3", C2, "c-p3", None, "open")],
+                                  fixed_positions=[], schedule_activity=[], notes=[], meetings=[]))
+            db.add(models.Project(id=PROJ_QUIET, name="Quiet Confirm", company_id=CO_OTHER, category="Labor",
+                                  status="upcoming", start_date=C1, end_date=C1,
+                                  schedule=[day("q-s1", C1, "q-p1", CREW_B, "accepted")],
+                                  fixed_positions=[], schedule_activity=[], notes=[], meetings=[]))
+            await db.flush()
+            db.add(models.CrewRequest(id=REQ_CONF, token=REQ_CONF_TOKEN, project_id=PROJ_CONF, contact_id=CREW_A,
+                                      position_ids=["c-p1", "c-p2", "c-p3"], status="accepted", silent=False))
+            db.add(models.CrewRequest(id=REQ_QUIET, token="mcpw-quiet-request-token-" + "q" * 20,
+                                      project_id=PROJ_QUIET, contact_id=CREW_B, position_ids=["q-p1"],
+                                      status="accepted", silent=False))
+            await db.commit()
+    asyncio.run(seed())
+
+
+def _stub_notify(monkeypatch):
+    """Stand in for the mail send: record what the notify route asked for."""
+    from backend.routes import crew as crew_routes
+    sent = []
+
+    async def fake(db, user, contact, project, shifts, template_key, settings_data, project_name=None, token=None):
+        sent.append({"to": contact.email, "template": template_key, "token": token,
+                     "positionIds": [s.get("positionId") for s in shifts], "project": project.id if project else None})
+        return {"emailed": True}
+    monkeypatch.setattr(crew_routes, "_send_crew_notify", fake)
+    return sent
+
+
+def test_confirm_crew_confirms_and_has_the_app_email_them(client, monkeypatch):
+    t = _editor(client)
+    _seed_confirm()
+    sent = _stub_notify(monkeypatch)
+    tools = {x["name"]: x for x in _rpc(client, t, "tools/list").json()["result"]["tools"]}
+    assert tools["confirm_crew"]["annotations"]["openWorldHint"] is True
+    assert tools["book_crew_directly"]["annotations"]["openWorldHint"] is False
+
+    dry = _call(client, t, "confirm_crew", {"project_id": PROJ_CONF, "crew_id": CREW_A, "dry_run": True})
+    assert dry["saved"] is False and sent == []
+    assert [x["positionId"] for x in dry["wouldConfirm"]] == ["c-p1", "c-p2"]
+    mail = dry["wouldEmail"][0]
+    assert mail["email"] == "clayton@crew.com" and mail["template"] == "crewConfirmed"
+    assert [s["date"] for s in mail["shifts"]] == [C1, C2], "the released c-p3 isn't listed"
+    row = _get(client, f"/api/projects/{PROJ_CONF}")
+    assert {p["status"] for s in row["schedule"] for p in s["positions"] if p["crewId"] == CREW_A} == {"accepted"}
+
+    assert "hasn't accepted" in _err(client, t, "confirm_crew", {"project_id": PROJ_CONF, "crew_id": CREW_A,
+                                                                 "position_ids": ["c-p3"]})
+
+    res = _call(client, t, "confirm_crew", {"project_id": PROJ_CONF, "crew_id": CREW_A})
+    assert res["saved"] is True and res["emails"][0]["emailed"] is True
+    assert "token" not in repr(res).lower()
+    row = _get(client, f"/api/projects/{PROJ_CONF}")
+    mine = {p["id"]: p for s in row["schedule"] for p in s["positions"] if p["crewId"] == CREW_A}
+    assert mine["c-p1"]["status"] == "confirmed" and mine["c-p2"]["status"] == "confirmed"
+    assert any(e.get("message", "").startswith("Crew confirmed: Clayton Rig") and e.get("via") == "claude"
+               for e in row["scheduleActivity"])
+    assert sent == [{"to": "clayton@crew.com", "template": "crewConfirmed", "token": REQ_CONF_TOKEN,
+                     "positionIds": ["c-p1", "c-p2"], "project": PROJ_CONF}]
+
+    assert "no accepted positions" in _err(client, t, "confirm_crew", {"project_id": PROJ_CONF, "crew_id": CREW_A})
+    assert len(sent) == 1
+
+
+def test_confirm_crew_quietly_sends_nothing(client, monkeypatch):
+    t = _editor(client)
+    _seed_confirm()
+    sent = _stub_notify(monkeypatch)
+    dry = _call(client, t, "confirm_crew", {"project_id": PROJ_QUIET, "crew_id": CREW_B, "dry_run": True})
+    assert dry["wouldEmail"][0]["email"] is None and "no email on file" in dry["note"]
+    res = _call(client, t, "confirm_crew", {"project_id": PROJ_QUIET, "crew_id": CREW_B, "notify": False})
+    assert res["emails"] == [] and "no email was sent" in res["note"] and sent == []
+    row = _get(client, f"/api/projects/{PROJ_QUIET}")
+    assert row["schedule"][0]["positions"][0]["status"] == "confirmed"
