@@ -66,8 +66,11 @@ INSTRUCTIONS = (
     "Edit tools work only when the connection's Allow edits switch is on (Settings "
     "→ Claude Connector in the app). They save through the app's own screens' "
     "rules and checks, as the admin who connected. Quotes and invoices change only "
-    "while they are drafts. Nothing here sends a quote, invoice or crew email, "
-    "pushes to QuickBooks, deletes, or cancels a booking. Every edit tool takes "
+    "while they are drafts. Nothing here sends a quote or invoice, pushes to "
+    "QuickBooks, deletes, or cancels a booking. The one tool that emails anyone is "
+    "confirm_crew: like the Labor screen's Confirm & Notify, it has the app send "
+    "the crew member its standard confirmation email (notify false confirms "
+    "quietly). Every edit tool takes "
     "dry_run to preview the change. Ids for shifts, positions, sections and lines "
     "come from get_crew_schedule, get_quote and get_invoice; catalog and people ids "
     "from search_catalog and find_people."
@@ -707,7 +710,9 @@ _EDIT_ANNOTATIONS = {"readOnlyHint": False, "destructiveHint": False,
 def tools_list() -> list[dict]:
     reads = [{"name": name, **meta, "annotations": {"title": meta["title"], **_READ_ONLY_ANNOTATIONS}}
              for name, (_, meta) in TOOLS.items()]
-    edits = [{"name": name, **meta, "annotations": {"title": meta["title"], **_EDIT_ANNOTATIONS}}
+    # A tool that reaches someone outside the app (confirm_crew's email) says so.
+    edits = [{"name": name, **meta, "annotations": {"title": meta["title"], **_EDIT_ANNOTATIONS,
+                                                    **({"openWorldHint": True} if name in mcp_writes.EMAILING_TOOLS else {})}}
              for name, (_, meta) in mcp_writes.WRITE_TOOLS.items()]
     return reads + edits
 

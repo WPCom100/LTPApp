@@ -38,6 +38,7 @@ are switched off and changes nothing.
 | `create_project` / `update_project` | A job, as the project form saves it. Date changes are refused if scheduled days would fall outside, and quotes priced on the old dates are reported. |
 | `edit_schedule` | Add or move days, add positions, assign or release crew, saved like the Schedule Builder. Crew conflicts stop the save until `confirm_conflicts`. Crew who would normally get a notice are named; nothing is sent or queued. |
 | `book_crew_directly` | Labor's "Book directly": positions confirmed and pay locked, no email. |
+| `confirm_crew` | Labor's Confirm on a request the crew member accepted: positions accepted → confirmed, pay locked, and, like **Confirm & Notify**, the app sends them its standard confirmation email (template `crewConfirmed`, nothing written by Claude). `notify: false` is Confirm Quietly. **The only edit tool that emails anyone.** The dry run names who would get the email and for which shifts. |
 | `withdraw_crew_request` | Withdraws a still-pending request and reopens its positions, without emailing the crew member. |
 | `create_quote`, `add_quote_items`, `edit_quote_line`, `update_quote` | Draft quotes: header, catalog lines priced as the Add Item picker prices them (client rates, rental dates), line changes, discount. |
 | `add_schedule_labor` | The Schedule Builder's Send to Quote / Invoice: the saved schedule priced into labor lines on a new or existing draft. |
@@ -69,8 +70,9 @@ saving.
 ### What stays out
 
 Sending quotes or invoices (Gmail and QuickBooks), QuickBooks sales tax and
-sync, crew requests and notices by email, crew portal invitations, deletes, and
-cancelling bookings that carry pay. Those stay in the app.
+sync, crew requests and other crew notices by email (the confirmation that
+`confirm_crew` has the app send is the one exception), crew portal invitations,
+deletes, and cancelling bookings that carry pay. Those stay in the app.
 
 ## What Claude never sees
 

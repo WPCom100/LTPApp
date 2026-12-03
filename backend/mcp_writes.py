@@ -15,9 +15,13 @@ Every edit goes through the app's own flow, never around it
    If-Match freshness check, the crew-integrity guards, the paid-day 409 (the
    override header is never sent), rental-booking reconciliation, live sync to
    open windows, and server-stamped activity attribution.
-3. Nothing is sent. No tool emails a quote, invoice or crew member, pushes to
+3. Almost nothing is sent. No tool emails a quote or invoice, pushes to
    QuickBooks, deletes anything or cancels a booking that carries pay. A crew
    booking made here is a direct book (`silent`), which by design emails no one.
+   The one exception is confirm_crew, the Labor screen's Confirm on an accepted
+   crew request: like "Confirm & Notify" it has the app send the crew member its
+   own crewConfirmed email through POST /api/crew-requests/notify (same template,
+   composed server-side, no text from here). notify=false is "Confirm Quietly".
 
 Gates
 -----
@@ -653,6 +657,141 @@ async def tool_book_crew_directly(args, grant, user):
     return await _with_app(user, go)
 
 
+async def _crew_shift_preview(project_id: int, position_ids: list[str]) -> list[dict]:
+    """The shift list the crew email would carry for `position_ids`, built by
+    the same function the notify route uses (routes/crew.py _crew_shifts)."""
+    from backend.routes.crew import _crew_shifts, _load_project
+    async with async_session() as db:
+        project = await _load_project(db, project_id)
+        services = (await db.execute(select(models.Service))).scalars().all()
+        shifts = _crew_shifts(project, position_ids, {s.id: s for s in services}) if project else []
+    out = []
+    for s in shifts:
+        if s.get("flat"):
+            out.append({"positionId": s.get("positionId"), "role": s.get("roleLabel"), "flatRate": True})
+        else:
+            out.append({"positionId": s.get("positionId"), "role": s.get("roleLabel"), "date": s.get("date"),
+                        "shift": s.get("shiftTitle") or "", "call": s.get("startTime") or "",
+                        "wrap": s.get("endTime") or ""})
+    return out
+
+
+async def tool_confirm_crew(args, grant, user):
+    """The Labor screen's Confirm on an accepted crew request (labor.js
+    doConfirm): accepted → confirmed with the pay lock and the "Crew confirmed"
+    history line, saved through the project route, then, unless notify is
+    false ("Confirm Quietly"), the app's own crewConfirmed email through
+    POST /api/crew-requests/notify, exactly as "Confirm & Notify" sends it."""
+    pid = _int(args, "project_id", True)
+    crew_id = _int(args, "crew_id", True)
+    pos_ids = args.get("position_ids")
+    if pos_ids is not None and (not isinstance(pos_ids, list) or not all(isinstance(x, str) for x in pos_ids)):
+        raise WriteError("position_ids must be a list of position ids.")
+    notify = args.get("notify", True) is not False
+    dry = _dry(args)
+
+    async def go(ctx: _Ctx):
+        project = await ctx.app.get(f"/api/projects/{pid}")
+        contacts = await ctx.list("contacts")
+        crew = _by_id(contacts, crew_id, "contact")
+        name = _person(crew)
+        held = {}  # position id → (status, label) for every position this person holds
+        for s in project.get("schedule") or []:
+            for p in s.get("positions") or []:
+                if p.get("crewId") == crew_id:
+                    held[p.get("id")] = (p.get("status"), {"positionId": p.get("id"), "date": s.get("date") or "",
+                                                           "shift": s.get("title") or ""})
+        for p in project.get("fixedPositions") or []:
+            if p.get("crewId") == crew_id:
+                held[p.get("id")] = (p.get("status"), {"positionId": p.get("id"), "flatRate": True})
+        accepted = {k for k, (st, _) in held.items() if st == "accepted"}
+        if pos_ids:
+            missing = [x for x in pos_ids if x not in accepted]
+            if missing:
+                raise WriteError(f"{name} hasn't accepted these positions on this project, so there's nothing to "
+                                 f"confirm: {', '.join(missing)}. Only accepted positions can be confirmed.")
+            accepted = set(pos_ids)
+        if not accepted:
+            raise WriteError(f"{name} has no accepted positions on this project to confirm.")
+        # The Confirm button lives on a crew request the person accepted; a
+        # direct book is confirmed already and has none.
+        reqs = [r for r in await _crew_requests_for(pid)
+                if r["contactId"] == crew_id and r["status"] == "accepted" and not r["silent"]]
+        plan, covered = [], set()
+        for r in sorted(reqs, key=lambda r: r["id"]):
+            mine = [x for x in r["positionIds"] if x in accepted and x not in covered]
+            if not mine:
+                continue
+            covered.update(mine)
+            # What the email lists: the request's positions this person holds
+            # once confirmed (the ones confirmed now and any confirmed before).
+            listed = [x for x in r["positionIds"] if x in held and (x in mine or held[x][0] == "confirmed")]
+            plan.append({"request": r, "confirm": mine, "email": listed})
+        stray = sorted(accepted - covered)
+        if stray:
+            raise WriteError(f"These accepted positions aren't on an accepted crew request for {name}, so the app has "
+                             f"no Confirm for them: {', '.join(stray)}. Confirm them in the app.")
+        tokens = {}
+        async with async_session() as db:
+            for row in (await db.execute(select(models.CrewRequest).where(
+                    models.CrewRequest.id.in_([x["request"]["id"] for x in plan])))).scalars().all():
+                tokens[row.id] = row.token
+        to = {"name": name, "email": crew.get("email") or None, "template": "crewConfirmed"}
+        if dry:
+            emails = []
+            if notify:
+                for x in plan:
+                    emails.append({**to, "requestId": x["request"]["id"],
+                                   "shifts": await _crew_shift_preview(pid, x["email"])})
+            return {**_saved(True), "projectId": pid, "crew": name,
+                    "wouldConfirm": [held[x][1] for x in sorted(covered)],
+                    "wouldEmail": emails if notify else [],
+                    "note": ("Nothing was saved or sent." if notify else
+                             "Nothing was saved. With notify false no email would be sent.")
+                            + ("" if crew.get("email") or not notify else
+                               f" {name} has no email on file, so the app would confirm without emailing.")}
+        cat = await ctx.catalogs("services", "clientRates", "contacts")
+        cur = project
+        for x in plan:
+            res = await ctx.run("confirm_positions", {"project": cur, "catalogs": cat, "options": {
+                "projectId": pid, "contactId": crew_id, "posIds": x["confirm"],
+                "fromStatuses": ["accepted"], "crewName": name,
+                "message": "Crew confirmed", "cat": "Crew Confirmed"}})
+            cur = res["project"]
+        for key in ("scheduleActivity", "activity"):
+            _mark_new(project.get(key), cur.get(key))
+        await ctx.app.put(f"/api/projects/{pid}", {k: v for k, v in cur.items() if k != "_rev"}, project.get("_rev"))
+        out = {"saved": True, "projectId": pid, "crew": name,
+               "confirmed": [held[x][1] for x in sorted(covered)], "emails": []}
+        if not notify:
+            out["note"] = "Confirmed quietly: no email was sent."
+            return out
+        for x in plan:
+            body = {"contactId": crew_id, "projectId": pid, "template": "crewConfirmed", "positionIds": x["email"]}
+            tok = tokens.get(x["request"]["id"])
+            if tok:
+                body["token"] = tok
+            try:
+                res = await ctx.app.post("/api/crew-requests/notify", body)
+                status = (res or {}).get("emailStatus") or {}
+            except WriteError as e:
+                status = {"emailed": False, "error": str(e)}
+            entry = {**to, "requestId": x["request"]["id"], "emailed": bool(status.get("emailed"))}
+            if status.get("noEmail"):
+                entry["why"] = "no email on file"
+            elif status.get("needsReconnect"):
+                entry["why"] = "Google isn't connected in the app's Settings, so the app couldn't send it"
+            elif not status.get("emailed"):
+                entry["why"] = status.get("error") or "the app didn't send it"
+            out["emails"].append(entry)
+        sent = [e for e in out["emails"] if e["emailed"]]
+        out["note"] = (f"Confirmed, and the app emailed {name} its confirmation." if sent and len(sent) == len(out["emails"])
+                       else f"Confirmed, but the confirmation email to {name} wasn't sent; see emails.")
+        return out
+
+    return await _with_app(user, go)
+
+
 async def tool_withdraw_crew_request(args, grant, user):
     rid = _int(args, "request_id", True)
     dry = _dry(args)
@@ -1045,6 +1184,9 @@ _PROJECT = {
     "budget": {"type": "object", "properties": {k: {"type": "number"} for k in ("lighting", "labor", "rentals", "misc")}},
 }
 
+# Edit tools that have the app email someone (crew), flagged openWorldHint.
+EMAILING_TOOLS = frozenset({"confirm_crew"})
+
 WRITE_TOOLS = {
     "create_company": (tool_create_company, {
         "title": "Add a company",
@@ -1113,6 +1255,19 @@ WRITE_TOOLS = {
                        "positions on the project; position_ids picks some.",
         "inputSchema": _schema({"project_id": _INT, "crew_id": _INT,
                                 "position_ids": {"type": "array", "items": {"type": "string"}}},
+                               ["project_id", "crew_id"]),
+    }),
+    "confirm_crew": (tool_confirm_crew, {
+        "title": "Confirm accepted crew",
+        "description": "Confirm a crew member on positions they accepted from a crew request, the way Labor's "
+                       "Confirm & Notify does: positions go accepted → confirmed, pay is locked, and the app emails "
+                       "them its standard confirmation (template crewConfirmed) listing their shifts. This is the one "
+                       "edit tool that emails a crew member. Defaults to all their accepted positions on the project; "
+                       "position_ids picks some. notify false confirms quietly with no email. dry_run reports what "
+                       "would be confirmed and who would get the email for which shifts.",
+        "inputSchema": _schema({"project_id": _INT, "crew_id": _INT,
+                                "position_ids": {"type": "array", "items": {"type": "string"}},
+                                "notify": {"type": "boolean", "description": "Send the app's confirmation email (default true)."}},
                                ["project_id", "crew_id"]),
     }),
     "withdraw_crew_request": (tool_withdraw_crew_request, {
