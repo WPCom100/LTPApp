@@ -296,7 +296,7 @@ def test_consent_requires_signin_then_admin(client):
     assert r.status_code == 200
     csp = r.headers["content-security-policy"]
     assert "form-action 'self' https://claude.ai" in csp and "script-src" not in csp
-    assert "Let Claude read LTPApp?" in r.text
+    assert "Connect Claude to LTPApp?" in r.text
 
 
 def test_consent_rejects_unknown_redirect_without_bouncing(client):

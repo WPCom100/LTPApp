@@ -113,7 +113,8 @@ def _setup():
                                       fixed_positions=[], schedule_activity=[], notes=[], meetings=[]))
                 await db.flush()
                 db.add(models.Quote(id=QUOTE_SENT, client_type="company", company_id=CO, project_id=PROJ,
-                                    status="sent", sections=[{"id": "qs1", "label": "Labor", "items": []}],
+                                    status="sent", share_token="mcpw-sent-quote-share-token",
+                                    sections=[{"id": "qs1", "label": "Labor", "items": []}],
                                     global_discount={"type": "none", "value": 0}, activity=[]))
                 await db.commit()
 
