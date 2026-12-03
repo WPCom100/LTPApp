@@ -447,7 +447,16 @@
 // on the screen. crew-view.js.
 // v127: Settings → Claude Connector: whether the read-only Claude connector is
 // on, its URL, and each approved connection with a Disconnect. settings.js.
-var CACHE_VERSION = 'ltp-shell-v127';
+// v128: Claude connector can now make edits through the app's own flows; the
+// quote line, blank quote, quote save, schedule save, labor document and
+// invoice-from-quote builders moved into components/domain-flows.js so the
+// screens and the connector share one copy. Settings → Claude Connector gets an
+// "Allow edits" switch per connection. The invoice screen's blank invoice,
+// Add Item lines and save entry, and the CRM contact duplicate check, moved
+// there too; the phone and email helpers moved from ui.js to theme.js.
+// quotes-builder.js, schedule-builder.js, invoices.js, labor.js, crm-shell.js,
+// entity-quick-form.js, ui.js, theme.js, domain-flows.js, settings.js.
+var CACHE_VERSION = 'ltp-shell-v128';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',
@@ -470,6 +479,7 @@ var SAME_ORIGIN_PRECACHE = [
   '/components/domain-payouts.js',
   '/components/domain-email.js',
   '/components/domain-docs.js',
+  '/components/domain-flows.js',
   '/components/domain-qbo.js',
   '/components/domain-labor-sync.js',
   '/app.js',

@@ -332,6 +332,28 @@
         } });
     }
 
+    // Per-connection "Allow edits" (mcp_grants.allow_writes): off by default.
+    // When on, Claude's edit tools (backend/mcp_writes.py) can create and change
+    // projects, schedules, draft quotes and invoices, companies, contacts and
+    // crew through the same server routes the screens use. They never send,
+    // sync to QuickBooks or delete.
+    function setMcpWrites(conn, allow) {
+      function go() {
+        fetch("/api/mcp/grants/" + encodeURIComponent(conn.id) + "/allow-writes",
+          { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ allow: allow }) })
+          .then(function(r) {
+            setDlg(null); loadMcp();
+            if (window.LTP_toast) window.LTP_toast(r.ok ? (allow ? "Claude can now make edits" : "Claude is read-only again") : "Change failed",
+              r.ok ? { variant: "info" } : { message: "The server refused — try again.", variant: "error" });
+          })
+          .catch(function() { setDlg(null); loadMcp(); if (window.LTP_toast) window.LTP_toast("Change failed", { message: "Could not reach the server — try again.", variant: "error" }); });
+      }
+      if (!allow) { go(); return; }
+      setDlg({ title: "Allow Claude to make edits",
+        message: "Claude will be able to create and change projects, schedules, draft quotes and invoices, companies, contacts and crew, as " + (conn.approvedBy || "the admin who connected it") + ", with the same checks as the app's screens. It can't send quotes, invoices or crew emails, sync to QuickBooks, delete, or cancel bookings. Every change is marked \"via Claude\" in the history.",
+        confirmLabel: "Allow edits", onConfirm: go });
+    }
+
     function connectQbo() { window.location.href = "/api/qbo/connect"; }
     // Income-account list refresh — explicitly button-driven (the chart of
     // accounts is near-static, so there's no background sync; see
@@ -735,13 +757,14 @@
       ),
 
       // ── Claude Connector ────────────────────────────────────────────────────
-      // Read-only MCP endpoint (backend/mcp_server.py) that lets an admin's
-      // Claude read quotes, invoices, the crew schedule and crew requests.
+      // MCP endpoint (backend/mcp_server.py) that lets an admin's Claude read
+      // quotes, invoices, the crew schedule and crew requests, and, per
+      // connection with Allow edits on, make edits (backend/mcp_writes.py).
       // Off unless LTP_MCP_ENABLED is set on the server. Each approved
       // connection is listed here with a Disconnect that cuts it off at once.
       h(AccordionSection, { title: "Claude Connector" },
         h("div", { style: { fontSize: "11px", color: B.textMut, marginBottom: 12, lineHeight: 1.5 } },
-          "Lets Claude read your quotes, invoices, crew schedule and crew requests. It can't change anything, and it never sees client share links, crew request links or QuickBooks and Gmail sign-ins. Only admins can connect it, by signing in with Google and approving."),
+          "Lets Claude read your quotes, invoices, crew schedule and crew requests. With Allow edits on for a connection, it can also create and change projects, schedules, draft quotes and invoices, companies, contacts and crew, through the same checks as the app's screens; it never sends, syncs to QuickBooks or deletes. It never sees client share links, crew request links or QuickBooks and Gmail sign-ins. Only admins can connect it, by signing in with Google and approving."),
         mcp === null && h("div", { style: { fontSize: "11px", color: B.textMut, fontStyle: "italic" } }, "Checking connector…"),
         mcp === "forbidden" && h("div", { style: { fontSize: "11px", color: B.textMut } }, "Only admins can see or manage Claude connections."),
         mcp && mcp !== "forbidden" && !mcp.enabled && h("div", { style: { background: B.warn + "10", border: "1px solid " + B.warn + "33", borderRadius: "6px", padding: "8px 12px", fontSize: "11px", color: B.warn, marginBottom: 10, lineHeight: 1.5 } },
@@ -765,6 +788,11 @@
                       h("div", { style: { fontSize: "10px", color: B.textMut, lineHeight: 1.5 } },
                         "Approved by " + (c.approvedBy || "an admin") + (c.approvedAt ? " on " + c.approvedAt.substring(0, 10) : ""),
                         " · ", c.lastUsedAt ? "last used " + c.lastUsedAt.substring(0, 10) : "not used yet")),
+                    h("label", { title: "Let this connection create and change records",
+                      style: { display: "flex", alignItems: "center", gap: 6, fontSize: "11px", color: c.allowWrites ? B.text : B.textMut, cursor: "pointer", whiteSpace: "nowrap" } },
+                      h("input", { type: "checkbox", checked: !!c.allowWrites,
+                        onChange: function(e) { setMcpWrites(c, e.target.checked); } }),
+                      "Allow edits"),
                     h("button", { onClick: function() { revokeMcp(c); },
                       style: { background: "transparent", border: "1px solid " + B.border, borderRadius: "6px", padding: "6px 14px", color: B.danger, fontSize: "11px", fontWeight: 600, fontFamily: "inherit", cursor: "pointer" } }, "Disconnect"));
                 })))

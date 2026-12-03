@@ -88,25 +88,10 @@
     return window.LTP_quoteExpiry(q || {}, todayISO()) || "";
   }
 
+  // A blank quote — components/domain-flows.js::LTP_newQuoteDraft (shared with
+  // the Claude connector, which drafts quotes with the same code).
   function emptyDraft() {
-    return {
-      id: null,
-      clientType: "company",        // "company" | "contact"
-      // projectId is the PRIMARY project; projectIds is every project this quote
-      // bills work for (see window.LTP_docProjectIds in theme.js).
-      projectId: null, projectIds: [], companyId: null, clientContactId: null,
-      customName: "", customStartDate: todayISO(), customEndDate: todayISO(),
-      rentalStartDate: null, rentalEndDate: null,
-      status: "draft", createdDate: todayISO(), sentDate: null,
-      expiryDate: resolvedExpiry(null),
-      globalDiscount: { type: "none", value: 0 },
-      sections: [{ id: genId("sec"), label: "Equipment", items: [], customDates: false, startDate: "", endDate: "", pricedStartDate: "", pricedEndDate: "" }],
-      notes: window.LTP_DEFAULT_QUOTE_NOTES || "",
-      // "" = follow the workspace / built-in terms. Only set once a producer
-      // edits this document's own wording. See window.LTP_docTerms in theme.js.
-      terms: "",
-      activity: [{ id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0,5), type: "created", message: "Quote created", user: (window.LTP_CURRENT_USER || "User") }],
-    };
+    return window.LTP_newQuoteDraft();
   }
 
   // Deep clone a draft so local edits don't mutate the saved quote
@@ -263,69 +248,32 @@
       setEqQtys(function(prev) { var n = Object.assign({}, prev); n[eqId] = v; return n; });
     }
 
+    // Each line is built by components/domain-flows.js::LTP_catalogLine — the
+    // one copy the Claude connector builds its lines with too.
     function addEquipment(eq) {
-      var qty = getEqQty(eq.id);
       var rp = calcRentalPrice(quoteDates ? quoteDates.start : null, quoteDates ? quoteDates.end : null, eq.rates);
-      onAdd({
-        id: genId("item"), type: "equipment",
-        equipmentId: eq.id, name: eq.name, qty: qty,
-        rateType: rp.rateType, rentalLabel: rp.label, unitPrice: rp.totalPrice, adjustedPrice: null,
-        cost: 0, notes: "", taxable: true,
-      });
+      onAdd(window.LTP_catalogLine("equipment", eq, { qty: getEqQty(eq.id), rental: rp }));
     }
+    // `variant` is a normalized pricing variant (LTP_productVariants) or
+    // undefined for the base-priced product.
     function addProduct(p, variant) {
-      // `variant` is a normalized pricing variant (LTP_productVariants) or
-      // undefined for the base-priced product. The variant label is baked into
-      // the line name; the id lets draft lines re-price on variant switch.
-      onAdd({
-        id: genId("item"), type: "product",
-        productId: p.id, productVariantId: variant ? variant.id : null,
-        name: window.LTP_productVariantName(p, variant), qty: 1,
-        unitPrice: variant ? variant.unitPrice : (p.unitPrice || 0), adjustedPrice: null,
-        cost: variant ? variant.cost : (p.cost || 0), notes: "", taxable: true,
-      });
+      onAdd(window.LTP_catalogLine("product", p, { variant: variant }));
     }
     function addService(s) {
-      // An hourly role (s.hourly) lands as an hourly line, a day-rate role as
-      // a day line — priced off the same maps the rate-type switch uses, so
-      // the two can never disagree.
-      var rt = s.hourly ? "hourly" : "day";
-      var maps = window.LTP_serviceRateMaps(s);
-      onAdd({
-        id: genId("item"), type: "service",
-        serviceId: s.id, name: s.role + " \u2014 " + s.description, qty: 1,
-        rateType: rt,
-        unitPrice: maps.priceMap[rt] || 0, adjustedPrice: null,
-        cost: maps.costMap[rt] || 0, notes: "", taxable: true,
-      });
+      onAdd(window.LTP_catalogLine("service", s));
     }
-    // Fee lines carry the catalog default amount as their unitPrice; the price
-    // is then edited DIRECTLY on the line per project (adjustedPrice stays null,
-    // so a fee never registers as a line adjustment). qty defaults to 1.
     function addFee(f) {
-      onAdd({
-        id: genId("item"), type: "fee",
-        feeId: f.id, name: f.name, category: f.category || "", unit: f.unit || "flat", qty: 1,
-        unitPrice: Number(f.unitPrice) || 0, adjustedPrice: null,
-        cost: Number(f.cost) || 0, notes: "", taxable: true,
-      });
+      onAdd(window.LTP_catalogLine("fee", f));
     }
     function addCustomFee() {
       var nm = feeName.trim();
       if (!nm) return;
-      onAdd({
-        id: genId("item"), type: "fee",
-        feeId: null, name: nm, category: "", unit: "flat", qty: 1,
-        unitPrice: Number(feeAmount) || 0, adjustedPrice: null,
-        cost: 0, notes: "", taxable: true,
-      });
+      onAdd(window.LTP_catalogLine("customFee", { name: nm, amount: feeAmount }));
       setFeeName(""); setFeeAmount("");
     }
-    // The note is stored with its authored spacing and newlines intact (see
-    // LTP_noteText) — the textarea IS the formatting control for these lines.
     function addNote() {
       if (!window.LTP_noteHasText(noteText)) return;
-      onAdd({ id: genId("item"), type: "note", text: window.LTP_noteText(noteText) });
+      onAdd(window.LTP_catalogLine("note", { text: noteText }));
       setNoteText("");
     }
 
@@ -1462,13 +1410,11 @@
       // noticed (components/domain-docs.js::LTP_stampRentalWindows). Stale
       // sections keep their old stamp — and their notice — until the editor
       // decides.
-      var stampedSections = window.LTP_stampRentalWindows(draft, projects);
-      var toSaveDraft = stampedSections === draft.sections ? draft : Object.assign({}, draft, { sections: stampedSections });
-      // Compute changes vs last saved state for the activity log
-      var changes = window.LTP_quoteChanges(cleanRef.current, toSaveDraft, projects, companies);
-      var changeCount = changes ? changes.length : 0;
-      var saveMsg = "Quote saved" + (changeCount > 0 ? " (" + changeCount + " change" + (changeCount > 1 ? "s" : "") + ")" : "");
-      var saveEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0,5), type: "saved", message: saveMsg, user: (window.LTP_CURRENT_USER || "User"), changes: changes };
+      // ...and the save's history entry lists what moved since the last saved
+      // version (components/domain-flows.js::LTP_quoteSaveRecord).
+      var rec = window.LTP_quoteSaveRecord(cleanRef.current, draft, projects, companies);
+      var toSaveDraft = rec.doc;
+      var saveEntry = rec.entry;
       // What the labor review applied and kept this session, one entry per
       // project (components/labor-sync.js) — the save entry above only sees the
       // line values that moved, never a Keep.
@@ -1841,18 +1787,7 @@
 
     function markAllDelivered() {
       setDraftSilent(function(d) {
-        return Object.assign({}, d, {
-          sections: d.sections.map(function(sec) {
-            return Object.assign({}, sec, {
-              items: sec.items.map(function(it) {
-                if (it.type === "note") return it;
-                var qty = Number(it.qty) || 0;
-                if ((Number(it.deliveredQty) || 0) >= qty) return it;
-                return Object.assign({}, it, { deliveredQty: qty });
-              })
-            });
-          })
-        });
+        return Object.assign({}, d, { sections: window.LTP_markAllDelivered(d.sections) });
       });
       setIsDirty(true);
     }
@@ -1921,109 +1856,31 @@
       if (!data) return;
       setInvPickerData(null);
 
-      var invSections = data.invSections;
-      var updatedQuoteSections = data.updatedQuoteSections;
-      var today = todayISO();
-      var yr = (draft.createdDate || "").substring(0, 4) || String(new Date().getFullYear());
-      var targetId;
-
-      if (targetInvoiceId) {
-        // \u2500\u2500 Append to an existing draft invoice \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-        // The incoming lines arrive as NEW sections; nothing already on the
-        // invoice is touched. This used to merge into any section with a
-        // matching label, which quietly pooled a second job's "Labor" into the
-        // first job's section \u2014 losing the per-project provenance a
-        // multi-project invoice exists to record, and editing a section the
-        // user had already arranged. The project name rides in the section
-        // LABEL because that is what survives the public-view scrub
-        // (backend/routes/_shared.py::public_section_items).
-        targetId = targetInvoiceId;
-        var quoteProject = draft.projectId != null
-          ? (projects || []).find(function(p) { return p.id === draft.projectId; }) : null;
-        setInvoices(function(prev) {
-          return prev.map(function(inv) {
-            if (inv.id !== targetInvoiceId) return inv;
-            // A quote whose job runs on different dates than the target invoice
-            // brings its own rental window on its sections, so equipment lines
-            // keep pricing on the period they were quoted for. Null when the
-            // windows already agree or this is the invoice's primary job.
-            var dateStamp = window.LTP_sectionDateStamp(inv, quoteProject, projects);
-            var labeledSections = invSections.map(function(sec) {
-              return Object.assign({}, sec, {
-                label: window.LTP_projectSectionLabel(sec.label, quoteProject ? quoteProject.name : (draft.customName || "")),
-                projectId: draft.projectId != null ? draft.projectId : null,
-              }, dateStamp || {});
-            });
-            // Record this quote's project as a contributor. The invoice's
-            // PRIMARY project \u2014 its title on the PDF \u2014 is never rewritten.
-            var link = window.LTP_linkDocProject(inv, draft.projectId);
-            var actEntry = { id: genId("act"), date: today, time: new Date().toTimeString().substring(0,5), type: "updated",
-              message: "Items added from " + window.LTP_QUOTE_REF(draft), user: (window.LTP_CURRENT_USER || "User"),
-              changes: labeledSections.map(function(s) { return { cat: s.label, detail: s.items.map(function(i) { return i.name + " \u00d7" + i.qty; }).join(", ") }; }) };
-            return Object.assign({}, inv, {
-              projectId: link.projectId, projectIds: link.projectIds,
-              sections: window.LTP_appendDocSections(inv.sections, labeledSections, genId),
-              activity: (inv.activity || []).concat([actEntry]),
-            });
-          });
-        });
+      // The invoice and the quote's invoiced marks are built by
+      // components/domain-flows.js::LTP_invoiceFromQuote — the same code the
+      // Claude connector drafts an invoice from a quote with. Appending to an
+      // existing draft adds NEW sections labeled with the quote's project;
+      // nothing already on the invoice is touched.
+      var targetInvoice = targetInvoiceId ? (invoices || []).find(function(i) { return i.id === targetInvoiceId; }) : null;
+      if (targetInvoiceId && !targetInvoice) return;
+      var targetId = targetInvoiceId || getNextInvoiceId();
+      var res = window.LTP_invoiceFromQuote({
+        quote: draft, data: data, projects: projects, target: targetInvoice,
+        newId: targetId, shareToken: targetInvoice ? undefined : window.LTP_genShareToken(),
+      });
+      if (targetInvoice) {
+        setInvoices(function(prev) { return prev.map(function(inv) { return inv.id === targetInvoiceId ? res.invoice : inv; }); });
       } else {
-        // Create new invoice
-        targetId = getNextInvoiceId();
-        var dueDate30 = function() { var d = new Date(); d.setDate(d.getDate() + (window.LTP_DEFAULT_TERMS || 30)); return d.toISOString().substring(0, 10); }();
-        var creationChanges = invSections.map(function(s) { return { cat: s.label, detail: s.items.map(function(i) { return i.name + " \u00d7" + i.qty; }).join(", ") }; });
-        if (data.discountNote) creationChanges.push({ cat: "Discount", detail: data.discountNote });
-        var newInvoice = {
-          id: targetId, quoteId: draft.id,
-          shareToken: window.LTP_genShareToken(),
-          clientType: draft.clientType, companyId: draft.companyId, clientContactId: draft.clientContactId,
-          projectId: draft.projectId,
-          projectIds: draft.projectId != null ? [draft.projectId] : [],
-          customName: "", status: "draft",
-          invoiceDate: today, createdDate: today, sentDate: null,
-          dueDate: dueDate30, paidDate: null,
-          globalDiscount: data.invoiceDiscount,
-          sections: invSections, notes: "", payments: [],
-          activity: [{ id: genId("act"), date: today, time: new Date().toTimeString().substring(0,5), type: "created",
-            message: "Invoice created from " + window.LTP_QUOTE_REF(draft), user: (window.LTP_CURRENT_USER || "User"), changes: creationChanges }],
-        };
-        setInvoices(function(prev) { return prev.concat([newInvoice]); });
+        setInvoices(function(prev) { return prev.concat([res.invoice]); });
       }
 
-      // Update quote: mark items as invoiced, check for auto-convert
-      var allInvoiced = updatedQuoteSections.every(function(sec) {
-        return sec.items.every(function(it) {
-          if (it.type === "note") return true;
-          return (Number(it.invoicedQty) || 0) >= (Number(it.qty) || 0);
-        });
-      });
-
-      var invRef = targetInvoiceId
-        ? window.LTP_INVOICE_REF(invoices.find(function(i) { return i.id === targetInvoiceId; }) || { id: targetInvoiceId })
-        : "INV-" + yr + "-" + String(targetId).padStart(3, "0");
-      var actEntry = {
-        id: genId("act"), date: today, time: new Date().toTimeString().substring(0,5),
-        type: "invoiced", user: (window.LTP_CURRENT_USER || "User"), message: (targetInvoiceId ? "Items added to " : "Invoice created: ") + invRef + (allInvoiced ? " \u2014 all items invoiced" : ""),
-
-        changes: invSections.map(function(s) { return { cat: s.label, detail: s.items.map(function(i) { return i.name + " \u00d7" + i.qty; }).join(", ") }; })
-          .concat(allInvoiced ? [{ cat: "Status", detail: "accepted \u2192 converted" }] : [])
-      };
-
-      var updatedQuote = Object.assign({}, draft, {
-        sections: updatedQuoteSections,
-        status: allInvoiced ? "converted" : draft.status,
-        activity: (draft.activity || []).concat([actEntry])
-      });
-
+      var updatedQuote = res.quote;
       setQuotes(function(prev) { return prev.map(function(q) { return q.id === updatedQuote.id ? updatedQuote : q; }); });
       setDraftRaw(updatedQuote);
       cleanRef.current = updatedQuote;
       setIsDirty(false);
 
       // Push, not replace: the quote still exists and Back must return to it.
-      // This used to sit in a 100 ms setTimeout, which let a Back pressed in
-      // that window race the navigation; the state writes above are already
-      // committed by React before this line runs.
       nav("invoices/" + targetId);
     }
 

@@ -52,6 +52,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      # The Claude connector's edit tools run the app's own JavaScript under
+      # Node (backend/flows/runner.js); production installs the same major
+      # version through nixpacks.toml.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip setuptools wheel

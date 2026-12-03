@@ -509,89 +509,10 @@
     }, [draft.schedule, draft.fixedPositions, contacts]);
 
     // ── Compute changes for activity ─────────────────────────────────────────
+    // components/domain-flows.js::LTP_scheduleChanges — shared with the
+    // Claude connector, so a change it saves is logged the same way.
     function computeSchedChanges(before, after) {
-      if (!before || !after) return null;
-      function crewNameOf(id) { var c = id != null ? contacts.find(function(x) { return x.id === id; }) : null; return c ? c.firstName + " " + c.lastName : ""; }
-      var changes = [];
-      var bs = before.schedule || [], as = after.schedule || [];
-      if (bs.length !== as.length) changes.push({ cat: "Schedule Days", detail: bs.length + " \u2192 " + as.length });
-      var bMap = {}; bs.forEach(function(s) { bMap[s.id] = s; });
-      // Every position that was there before, and where each sits now \u2014 so a
-      // cancelled position left behind on its own row when its day moved
-      // (LTP_updateShiftRow) reads as the record it is, not as a day added
-      // and a position removed.
-      var bPos = {}, bPosRow = {}; bs.forEach(function(s) { (s.positions || []).forEach(function(p) { bPos[p.id] = p; bPosRow[p.id] = s.id; }); });
-      var aPos = {}; as.forEach(function(s) { (s.positions || []).forEach(function(p) { aPos[p.id] = p; }); });
-      as.forEach(function(s) {
-        var dayLabel = (s.title || "Untitled") + (s.date ? " (" + fmt(s.date) + ")" : "");
-        if (!bMap[s.id]) {
-          var kept = window.LTP_isCancelledCall(s) && (s.positions || []).every(function(p) { return bPosRow[p.id] && bPosRow[p.id] !== s.id; });
-          if (!kept) { changes.push({ cat: "Day Added", detail: dayLabel }); return; }
-          // A position cancelled in this same save, then left behind when
-          // its day moved, is still logged as the cancellation it is.
-          (s.positions || []).forEach(function(p) {
-            var kcx = window.LTP_cancelChange(bPos[p.id], p, crewNameOf(p.crewId));
-            if (kcx) changes.push({ cat: dayLabel + " — " + (p.role || "?") + " " + kcx.what, detail: kcx.detail });
-          });
-          changes.push({ cat: "Cancelled Call Kept", detail: dayLabel + " stays on record as it was" });
-          return;
-        }
-        var b = bMap[s.id];
-        if (b.title !== s.title) changes.push({ cat: dayLabel + " Renamed", detail: "\"" + (b.title || "?") + "\" \u2192 \"" + (s.title || "?") + "\"" });
-        if (b.date !== s.date) changes.push({ cat: dayLabel + " Date", detail: (fmt(b.date) || "Not set") + " \u2192 " + (fmt(s.date) || "Not set") });
-        if (b.time !== s.time || b.endTime !== s.endTime) changes.push({ cat: dayLabel + " Times", detail: (ft(b.time) || "?") + "-" + (ft(b.endTime) || "?") + " \u2192 " + (ft(s.time) || "?") + "-" + (ft(s.endTime) || "?") });
-        // Break changes
-        var bBreaks = (b.breaks || []).length, aBreaks = (s.breaks || []).length;
-        if (bBreaks !== aBreaks) changes.push({ cat: dayLabel + " Breaks", detail: bBreaks + " \u2192 " + aBreaks + " meal break" + (aBreaks !== 1 ? "s" : "") });
-        // Position changes
-        var bpMap = {}; (b.positions || []).forEach(function(p) { bpMap[p.id] = p; });
-        (s.positions || []).forEach(function(p) {
-          if (!bpMap[p.id]) { changes.push({ cat: dayLabel + " \u2014 Position Added", detail: p.role || "?" }); return; }
-          var bp = bpMap[p.id];
-          if (bp.role !== p.role || bp.serviceId !== p.serviceId) {
-            changes.push({ cat: dayLabel + " \u2014 Role Changed", detail: (bp.role || "None") + " \u2192 " + (p.role || "None") });
-          }
-          if (bp.crewId !== p.crewId) {
-            var bcn = bp.crewId ? contacts.find(function(c) { return c.id === bp.crewId; }) : null;
-            var acn = p.crewId ? contacts.find(function(c) { return c.id === p.crewId; }) : null;
-            changes.push({ cat: dayLabel + " \u2014 " + (p.role || "?"), detail: (bcn ? bcn.firstName + " " + bcn.lastName : "Unassigned") + " \u2192 " + (acn ? acn.firstName + " " + acn.lastName : "Unassigned") });
-          }
-          // A cancellation reads as one (decision 17's plain wording): who,
-          // and the shares — not a bare status flip.
-          var cxc = window.LTP_cancelChange(bp, p, crewNameOf(p.crewId));
-          if (cxc) changes.push({ cat: dayLabel + " \u2014 " + (p.role || "?") + " " + cxc.what, detail: cxc.detail });
-          else if (bp.status !== p.status) changes.push({ cat: dayLabel + " \u2014 " + (p.role || "?") + " Status", detail: bp.status + " \u2192 " + p.status });
-        });
-        (b.positions || []).forEach(function(p) {
-          if ((s.positions || []).find(function(sp) { return sp.id === p.id; })) return;
-          if (aPos[p.id] && aPos[p.id].status === "cancelled") return;   // kept on its own row (above)
-          changes.push({ cat: dayLabel + " \u2014 Position Removed", detail: p.role || "?" });
-        });
-      });
-      bs.forEach(function(s) { if (!as.find(function(a) { return a.id === s.id; })) changes.push({ cat: "Day Removed", detail: (s.title || "?") + (s.date ? " (" + fmt(s.date) + ")" : "") }); });
-      // Flat-rate positions — same shape of entries, keyed on the role.
-      var bf = before.fixedPositions || [], af = after.fixedPositions || [];
-      var bfMap = {}; bf.forEach(function(p) { bfMap[p.id] = p; });
-      var money = window.LTP_money;
-      function roleName(p) { var sv = p.serviceId ? svcs.find(function(x) { return x.id === p.serviceId; }) : null; return sv ? sv.role : (p.role || "?"); }
-      function crewName(id) { var c = id ? contacts.find(function(x) { return x.id === id; }) : null; return c ? c.firstName + " " + c.lastName : "Unassigned"; }
-      af.forEach(function(p) {
-        var label = "Flat-rate " + roleName(p);
-        var bp = bfMap[p.id];
-        if (!bp) { changes.push({ cat: "Flat-rate Position Added", detail: roleName(p) + (Number(p.fee) ? " \u00b7 fee $" + money(p.fee) : "") }); return; }
-        if (bp.serviceId !== p.serviceId) changes.push({ cat: label + " \u2014 Role Changed", detail: roleName(bp) + " \u2192 " + roleName(p) });
-        if (bp.crewId !== p.crewId) changes.push({ cat: label, detail: crewName(bp.crewId) + " \u2192 " + crewName(p.crewId) });
-        var fcx = window.LTP_cancelChange(bp, p, p.crewId != null ? crewName(p.crewId) : "");
-        if (fcx) changes.push({ cat: label + " " + fcx.what, detail: fcx.detail });
-        else if (bp.status !== p.status) changes.push({ cat: label + " Status", detail: bp.status + " \u2192 " + p.status });
-        if ((Number(bp.fee) || 0) !== (Number(p.fee) || 0)) changes.push({ cat: label + " Fee", detail: "$" + money(bp.fee) + " \u2192 $" + money(p.fee) });
-        if ((Number(bp.bill) || 0) !== (Number(p.bill) || 0)) changes.push({ cat: label + " Bill", detail: "$" + money(bp.bill) + " \u2192 $" + money(p.bill) });
-        if (!!bp.fullMargin !== !!p.fullMargin) changes.push({ cat: label + " Cost", detail: p.fullMargin ? "Full margin ($0 cost)" : "Costed at the fee" });
-        if ((bp.note || "") !== (p.note || "")) changes.push({ cat: label + " Note", detail: "Updated" });
-      });
-      bf.forEach(function(p) { if (!af.find(function(a) { return a.id === p.id; })) changes.push({ cat: "Flat-rate Position Removed", detail: roleName(p) }); });
-      if ((before.scheduleNotes || "") !== (after.scheduleNotes || "")) changes.push({ cat: "Notes", detail: "Updated" });
-      return changes.length > 0 ? changes : null;
+      return window.LTP_scheduleChanges(before, after, { contacts: contacts, services: svcs });
     }
 
     // ── Actions ──────────────────────────────────────────────────────────────
@@ -630,19 +551,13 @@
     }
 
     function doSave() {
-      var changes = computeSchedChanges(cleanRef.current, draft);
-      var changeCount = changes ? changes.length : 0;
-      var saveMsg = "Schedule saved" + (changeCount > 0 ? " (" + changeCount + " change" + (changeCount > 1 ? "s" : "") + ")" : "");
-      var saveEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0,5), type: "saved", message: saveMsg, user: (window.LTP_CURRENT_USER || "User"), changes: changes };
-      var newActivity = (draft.scheduleActivity || []).concat([saveEntry]);
-      // Keep any row with real content (title/date/crew/breaks), not just
-      // titled rows — unlabeled-but-real days were being dropped on save.
-      var cleanSchedule = draft.schedule.filter(window.LTP_scheduleRowHasContent);
-      // A flat-rate row survives once anything was entered into it; a pristine
-      // "+ Flat-rate position" row that was never touched is dropped.
-      var cleanFixed = (draft.fixedPositions || []).filter(function(p) {
-        return p && (p.serviceId || p.crewId != null || (Number(p.fee) || 0) > 0 || (Number(p.bill) || 0) > 0 || (p.note || "").trim());
-      });
+      // The saved record — empty rows dropped, one "Schedule saved" history
+      // entry appended — is built by components/domain-flows.js::
+      // LTP_scheduleSaveRecord, the same code the Claude connector saves with.
+      var rec = window.LTP_scheduleSaveRecord(cleanRef.current, draft, { contacts: contacts, services: svcs });
+      var newActivity = rec.scheduleActivity;
+      var cleanSchedule = rec.schedule;
+      var cleanFixed = rec.fixedPositions;
 
       setProjects(function(prev) {
         return prev.map(function(p) {
@@ -802,106 +717,33 @@
       nav(K.route + "/" + doc.id);
     }
 
+    // The document itself is built by components/domain-flows.js::
+    // LTP_laborDocument — shared with the Claude connector. Appending to an
+    // existing draft is deliberately NOT a merge: the lines arrive as NEW
+    // sections stamped with this project's name.
     function executeSend(targetId) {
       if (!sendDlg || sendDlg.step !== "target") return;
       var kind = sendDlg.kind, sections = sendDlg.sections;
       var K = KIND[kind];
-      var today = todayISO();
-      var now = new Date().toTimeString().substring(0, 5);
       setSendDlg(null);
-
-      function changeList(secs) {
-        return secs.map(function(sec) {
-          return { cat: sec.label, detail: sec.items.map(function(i) { return i.name + " ×" + i.qty; }).join(", ") };
-        });
-      }
+      var setList = kind === "quote" ? setQuotes : setInvoices;
 
       if (targetId != null) {
-        // ── Append into an existing draft ──────────────────────────────────
-        // Deliberately NOT a merge: the incoming lines arrive as NEW sections
-        // stamped with this project's name, so whatever the user already
-        // arranged in that document is left exactly as it was and each job's
-        // work stays identifiable on the printed doc. The project name goes in
-        // the section LABEL because that is what survives the public-view scrub.
-        var setList = kind === "quote" ? setQuotes : setInvoices;
-        setList(function(prev) {
-          return prev.map(function(doc) {
-            if (doc.id !== targetId) return doc;
-            // This job usually runs on different dates than the document's, so
-            // its sections carry their own rental window (null when they match,
-            // or when this IS the document's primary job).
-            var dateStamp = window.LTP_sectionDateStamp(doc, project, projects);
-            var labeled = sections.map(function(sec) {
-              return Object.assign({}, sec, {
-                label: window.LTP_projectSectionLabel(sec.label, project.name),
-                projectId: project.id,
-              }, dateStamp || {});
-            });
-            // Records this project as a contributor; the document's PRIMARY
-            // project (its title on the PDF) is never rewritten.
-            var link = window.LTP_linkDocProject(doc, project.id);
-            return Object.assign({}, doc, {
-              projectId: link.projectId, projectIds: link.projectIds,
-              sections: window.LTP_appendDocSections(doc.sections, labeled, genId),
-              activity: (doc.activity || []).concat([{
-                id: genId("act"), date: today, time: now, type: "updated",
-                user: (window.LTP_CURRENT_USER || "User"),
-                message: "Labor added from " + project.name + " schedule",
-                changes: changeList(labeled),
-              }]),
-            });
-          });
-        });
+        var list = kind === "quote" ? quotes : invoices;
+        var target = (list || []).find(function(d) { return d.id === targetId; });
+        if (!target) return;
+        var updated = window.LTP_laborDocument({ kind: kind, project: project, projects: projects, sections: sections, target: target });
+        setList(function(prev) { return prev.map(function(doc) { return doc.id === targetId ? updated : doc; }); });
         nav(K.route + "/" + targetId);
         return;
       }
 
-      // ── Create a new document ────────────────────────────────────────────
-      var stamped = sections.map(function(sec) { return Object.assign({}, sec, { projectId: project.id }); });
-      var common = {
-        clientType: "company", companyId: project.companyId, clientContactId: null,
-        projectId: project.id, projectIds: [project.id], customName: "",
-        status: "draft", createdDate: today, sentDate: null,
-        globalDiscount: { type: "none", value: 0 },
-        sections: stamped,
-        notes: "Generated from " + project.name + " schedule.",
-        activity: [{
-          id: genId("act"), date: today, time: now, type: "created",
-          user: (window.LTP_CURRENT_USER || "User"),
-          message: K.label + " created from project schedule",
-          changes: changeList(stamped),
-        }],
-      };
-
-      var newId;
-      if (kind === "quote") {
-        newId = getNextQuoteId();
-        setQuotes(function(prev) {
-          return prev.concat([Object.assign({}, common, {
-            id: newId,
-            customStartDate: "", customEndDate: "",
-            rentalStartDate: null, rentalEndDate: null,
-          })]);
-        });
-      } else {
-        newId = getNextInvoiceId();
-        // Schedule-billed lines carry no sourceItemId / sourceQuoteId — there is
-        // no quote line behind them — so they are a direct bill and the
-        // invoicedQty rollback in modules/invoices.js correctly skips them.
-        var due = new Date();
-        due.setDate(due.getDate() + (window.LTP_DEFAULT_TERMS || 30));
-        setInvoices(function(prev) {
-          return prev.concat([Object.assign({}, common, {
-            id: newId, quoteId: null,
-            // Minted client-side so Preview works without a server round-trip,
-            // matching the other two invoice-creation sites.
-            shareToken: window.LTP_genShareToken(),
-            invoiceDate: today, dueDate: due.toISOString().substring(0, 10), paidDate: null,
-            payments: [],
-            notes: window.LTP_DEFAULT_INVOICE_NOTES || common.notes,
-          })]);
-        });
-      }
+      var newId = kind === "quote" ? getNextQuoteId() : getNextInvoiceId();
+      var doc = window.LTP_laborDocument({ kind: kind, project: project, projects: projects, sections: sections, newId: newId,
+        // Minted client-side so Preview works without a server round-trip,
+        // matching the other invoice-creation sites.
+        shareToken: kind === "invoice" ? window.LTP_genShareToken() : undefined });
+      setList(function(prev) { return prev.concat([doc]); });
       nav(K.route + "/" + newId);
     }
 
