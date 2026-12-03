@@ -1380,7 +1380,9 @@ class McpGrant(Base):
     """One approved connection: an admin said yes on the consent page and the
     client exchanged the code. Every token hangs off a grant, so revoking the
     grant (Settings → Claude Connector, or a refresh-token replay) kills them
-    all at once. A grant only ever carries the read-only scope."""
+    all at once. A grant carries the read-only scope; `allow_writes` is the
+    per-connection "Allow edits" switch an admin turns on in Settings before the
+    edit tools (backend/mcp_writes.py) will run for it."""
     __tablename__ = "mcp_grants"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -1390,6 +1392,7 @@ class McpGrant(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     last_used_at = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
+    allow_writes = Column(Boolean, nullable=False, default=False, server_default=false())
 
 
 class McpToken(Base):

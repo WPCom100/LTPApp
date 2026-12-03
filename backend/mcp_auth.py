@@ -1,4 +1,4 @@
-"""OAuth 2.1 authorization server for the read-only Claude connector.
+"""OAuth 2.1 authorization server for the Claude connector.
 
 claude.ai adds LTPApp as a custom connector at <origin>/mcp. The MCP
 authorization spec has it discover this server, register itself, send the
@@ -220,7 +220,7 @@ async def protected_resource_metadata(request: Request):
         "authorization_servers": [origin(request)],
         "scopes_supported": [SCOPE],
         "bearer_methods_supported": ["header"],
-        "resource_name": "LTPApp (read-only)",
+        "resource_name": "LTPApp",
     })
 
 
@@ -406,17 +406,21 @@ async def authorize_page(request: Request, db: AsyncSession = Depends(get_db)):
         f'<input type="hidden" name="{k}" value="{html.escape(p[k])}">' for k in _AUTHZ_FIELDS if p[k]
     )
     body = f"""
-<h1>Let Claude read LTPApp?</h1>
-<p><strong>{html.escape(client.client_name or "Claude")}</strong> is asking for read-only access,
+<h1>Connect Claude to LTPApp?</h1>
+<p><strong>{html.escape(client.client_name or "Claude")}</strong> is asking to connect,
 signed in as <strong>{html.escape(user.email)}</strong>.</p>
 <p>It will be able to read:</p>
 <ul>
   <li>Projects, quotes and invoices, with totals, payments and balances</li>
   <li>The crew schedule and crew requests</li>
 </ul>
-<p>It can't change, send or delete anything, and it never sees share links, crew request
-links or QuickBooks and Gmail credentials. You can disconnect it any time in
-Settings &rarr; Claude Connector.</p>
+<p>Edits are off until you turn on <strong>Allow edits</strong> for this connection in
+Settings &rarr; Claude Connector. With it on, Claude can add projects, clients, crew and
+companies, edit schedules and book crew without emailing them, and draft quotes and
+invoices, all through the app's own save checks and logged "via Claude" in the history.
+It can never send a quote, invoice or crew email, push to QuickBooks, or delete anything.</p>
+<p>It never sees share links, crew request links or QuickBooks and Gmail credentials.
+You can disconnect it any time in Settings &rarr; Claude Connector.</p>
 <form method="post" action="/oauth/authorize">
   {hidden}
   <input type="hidden" name="consent_nonce" value="{nonce}">
@@ -573,8 +577,25 @@ async def status(request: Request, db: AsyncSession = Depends(get_db)):
             "approvedBy": u.name or u.email,
             "approvedAt": _iso(g.created_at),
             "lastUsedAt": _iso(g.last_used_at),
+            "allowWrites": bool(g.allow_writes),
         } for g, c, u in rows],
     }
+
+
+@grants_router.post("/grants/{grant_id}/allow-writes")
+async def set_allow_writes(grant_id: int, body: dict, db: AsyncSession = Depends(get_db)):
+    """The per-connection "Allow edits" switch. Off by default: until an admin
+    turns it on, the connector's edit tools refuse and only the reads work."""
+    allow = body.get("allow") if isinstance(body, dict) else None
+    if not isinstance(allow, bool):
+        raise HTTPException(status_code=400, detail={"field": "allow", "reason": "must be true or false"})
+    grant = (await db.execute(
+        select(models.McpGrant).where(models.McpGrant.id == grant_id)
+    )).scalar_one_or_none()
+    if grant is None or grant.revoked_at is not None:
+        raise HTTPException(status_code=404, detail="Connection not found")
+    grant.allow_writes = allow
+    return {"ok": True, "id": grant_id, "allowWrites": allow}
 
 
 @grants_router.post("/grants/{grant_id}/revoke")

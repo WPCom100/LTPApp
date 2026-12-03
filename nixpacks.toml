@@ -5,6 +5,12 @@ providers = ["python"]
 # copied files into a `frontend/` directory via build.sh; that's no longer
 # necessary and build.sh has been removed.
 
+# Node runs the app's own record-building JavaScript for the Claude
+# connector's edit tools (backend/flows/runner.js). "..." keeps the Python
+# provider's own packages.
+[phases.setup]
+nixPkgs = ["...", "nodejs_20"]
+
 [phases.install]
 cmds = ["python -m venv --copies /opt/venv && . /opt/venv/bin/activate && pip install -r requirements.txt"]
 

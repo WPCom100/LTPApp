@@ -1,4 +1,4 @@
-"""Read-only MCP endpoint for the Claude connector: POST /mcp.
+"""MCP endpoint for the Claude connector: POST /mcp.
 
 A small, stateless implementation of the MCP Streamable HTTP transport, tools
 only. Why hand-rolled instead of the official `mcp` SDK: the SDK requires
@@ -18,9 +18,16 @@ Transport
   missing or bad token gets 401 with a WWW-Authenticate header pointing at the
   protected-resource metadata, which is how claude.ai discovers the sign-in.
 
-Read-only, three ways
----------------------
-1. Every tool only SELECTs. No tool calls a write path — notably NOT the
+Reads and edits
+---------------
+The tools defined in this file only read. The edit tools live in
+backend/mcp_writes.py, go through the app's own HTTP routes as the admin who
+connected Claude, and refuse unless that connection's "Allow edits" switch
+(mcp_grants.allow_writes) is on. Everything below is about the reads.
+
+Reads are read-only, three ways
+-------------------------------
+1. Every read tool only SELECTs. No tool calls a write path — notably NOT the
    GET /api/crew-requests handler, which heals stale requests on read.
 2. Tool queries run in their own session opened with `SET TRANSACTION READ
    ONLY` on Postgres and rolled back at the end, so even a mistake here can't
@@ -42,7 +49,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select, text
 
-from backend import mcp_auth, models
+from backend import mcp_auth, mcp_writes, models
 from backend.database import async_session
 from backend.pdf_generator import _calc_totals, doc_ref
 
@@ -50,11 +57,20 @@ from backend.pdf_generator import _calc_totals, doc_ref
 SERVER_INFO = {"name": "ltpapp", "title": "LTPApp", "version": "1.0.0"}
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = (
-    "Read-only access to LTPApp, the CRM of Luminary Technology & Productions: "
-    "projects, quotes, invoices, the crew schedule and crew requests. Money is in "
-    "US dollars. Quote and invoice totals are computed the same way as the PDF "
-    "the client receives (line items, global discount, then QuickBooks sales tax "
-    "when it has been calculated). Dates are YYYY-MM-DD. Nothing here can change data."
+    "Access to LTPApp, the CRM of Luminary Technology & Productions: projects, "
+    "quotes, invoices, the crew schedule, crew requests, companies, contacts, crew "
+    "and the price catalog. Money is in US dollars. Quote and invoice totals are "
+    "computed the same way as the PDF the client receives (line items, global "
+    "discount, then QuickBooks sales tax when it has been calculated). Dates are "
+    "YYYY-MM-DD.\n\n"
+    "Edit tools work only when the connection's Allow edits switch is on (Settings "
+    "→ Claude Connector in the app). They save through the app's own screens' "
+    "rules and checks, as the admin who connected. Quotes and invoices change only "
+    "while they are drafts. Nothing here sends a quote, invoice or crew email, "
+    "pushes to QuickBooks, deletes, or cancels a booking. Every edit tool takes "
+    "dry_run to preview the change. Ids for shifts, positions, sections and lines "
+    "come from get_crew_schedule, get_quote and get_invoice; catalog and people ids "
+    "from search_catalog and find_people."
 )
 
 MAX_LIMIT = 200
@@ -200,12 +216,13 @@ def _sections(doc) -> list[dict]:
             if not isinstance(it, dict):
                 continue
             if it.get("type") == "note":
-                items.append({"type": "note", "text": it.get("text") or it.get("name") or ""})
+                items.append({"lineId": it.get("id"), "type": "note", "text": it.get("text") or it.get("name") or ""})
                 continue
             qty = it.get("qty") or 0
             unit = it.get("unitPrice") or 0
             eff = it.get("adjustedPrice") if it.get("adjustedPrice") is not None else unit
             items.append({
+                "lineId": it.get("id"),
                 "type": it.get("type") or "item",
                 "name": it.get("name") or it.get("rentalLabel") or "",
                 "qty": qty,
@@ -214,8 +231,9 @@ def _sections(doc) -> list[dict]:
                 "lineTotal": _money(eff * qty),
                 "unitCost": _money(it.get("cost")),
                 **({"rateType": it["rateType"]} if it.get("rateType") else {}),
+                **({"fromQuote": True} if it.get("sourceItemId") else {}),
             })
-        out.append({"label": sec.get("label") or "", "items": items,
+        out.append({"sectionId": sec.get("id"), "label": sec.get("label") or "", "items": items,
                     **({"startDate": sec.get("startDate"), "endDate": sec.get("endDate")}
                        if sec.get("customDates") else {})})
     return out
@@ -400,7 +418,7 @@ async def tool_get_invoice(args):
 
 
 def _position_out(pos, lk: _Lookups) -> dict:
-    return {"positionId": pos.get("id"), "role": lk.role(pos),
+    return {"positionId": pos.get("id"), "role": lk.role(pos), "serviceId": pos.get("serviceId"),
             "crewContactId": pos.get("crewId"), "crew": lk.person(pos.get("crewId")),
             "status": pos.get("status") or "open"}
 
@@ -442,7 +460,9 @@ async def tool_get_crew_schedule(args):
                          if isinstance(pos, dict) and keep(pos)]
             if (crew_id is not None or open_only) and not positions:
                 continue
-            shifts.append({"date": item.get("date"), "time": item.get("time") or None,
+            shifts.append({"shiftId": item.get("id"), "date": item.get("date"),
+                           **({"endDate": item["endDate"]} if item.get("endDate") and item.get("endDate") != item.get("date") else {}),
+                           "time": item.get("time") or None,
                            "endTime": item.get("endTime") or None, "title": item.get("title") or "",
                            "projectId": p.id, "project": p.name, "projectStatus": p.status,
                            "venue": p.venue or None, "positions": positions})
@@ -502,6 +522,83 @@ async def tool_list_crew_requests(args):
         })
     lim = _limit(args)
     return {"count": len(out), "requests": out[:lim], "truncated": len(out) > lim}
+
+
+_CATALOG_KINDS = ("service", "product", "fee", "equipment")
+
+
+async def tool_search_catalog(args):
+    kinds = args.get("kinds") or list(_CATALOG_KINDS)
+    if not isinstance(kinds, list) or any(k not in _CATALOG_KINDS for k in kinds):
+        raise ToolError(f"kinds must be a list of: {', '.join(_CATALOG_KINDS)}.")
+    q = args.get("search")
+    company_id = args.get("company_id")
+    company_id = int(company_id) if company_id not in (None, "") else None
+    async with readonly_session() as db:
+        services = await _all(db, models.Service) if "service" in kinds else []
+        products = await _all(db, models.Product) if "product" in kinds else []
+        fees = await _all(db, models.Fee) if "fee" in kinds else []
+        equipment = await _all(db, models.Equipment) if "equipment" in kinds else []
+        overrides = {}
+        if company_id is not None and services:
+            for r in await _all(db, models.ClientRate):
+                if r.active is not False and r.client_type in (None, "company") and r.company_id == company_id:
+                    overrides[r.service_id] = r.rates
+    lim = _limit(args)
+    out = {}
+    if "service" in kinds:
+        out["services"] = [{
+            "id": r.id, "role": r.role, "description": r.description or "", "department": r.department or "",
+            "dayRate": _money(r.day_rate), "halfDay": _money(r.half_day), "hourlyRate": _money(r.hourly_rate),
+            "otRate": _money(r.ot_rate), "billedHourly": bool(r.hourly),
+            **({"clientRates": overrides[r.id]} if r.id in overrides else {}),
+        } for r in services if _matches(q, r.role, r.description, r.department)][:lim]
+    if "product" in kinds:
+        out["products"] = [{
+            "id": r.id, "name": r.name, "category": r.category or "", "unit": r.unit or "",
+            "unitPrice": _money(r.unit_price),
+            "variants": [{"id": v.get("id"), "name": v.get("name") or v.get("label"), "price": v.get("price")}
+                         for v in (r.variants or []) if isinstance(v, dict)],
+        } for r in products if _matches(q, r.name, r.category)][:lim]
+    if "fee" in kinds:
+        out["fees"] = [{"id": r.id, "name": r.name, "category": r.category or "", "unit": r.unit or "",
+                        "unitPrice": _money(r.unit_price)}
+                       for r in fees if _matches(q, r.name, r.category)][:lim]
+    if "equipment" in kinds:
+        out["equipment"] = [{"id": r.id, "name": r.name, "category": r.category or "",
+                             "subcategory": r.subcategory or "", "status": r.status, "rates": r.rates}
+                            for r in equipment if _matches(q, r.name, r.category, r.subcategory, r.manufacturer, r.model)][:lim]
+    return out
+
+
+async def tool_find_people(args):
+    kind = args.get("kind") or "any"
+    if kind not in ("any", "company", "contact", "crew"):
+        raise ToolError("kind must be any, company, contact or crew.")
+    q = args.get("search")
+    async with readonly_session() as db:
+        lk = await _Lookups.load(db)
+    lim = _limit(args)
+    out = {}
+    if kind in ("any", "company"):
+        out["companies"] = [{"id": c.id, "name": c.name, "status": c.status, "isClient": bool(c.is_client),
+                             "isVendor": bool(c.is_vendor), "city": c.city or None}
+                            for c in lk.companies.values() if _matches(q, c.name, c.city)][:lim]
+    people = [c for c in lk.contacts.values()
+              if _matches(q, f"{c.first_name or ''} {c.last_name or ''}", c.email, c.role,
+                          *[lk.company(i) for i in (c.company_ids or [])])]
+    if kind in ("any", "contact"):
+        out["contacts"] = [{"id": c.id, "name": lk.person(c.id), "email": c.email or None, "phone": c.phone or None,
+                            "role": c.role or None, "companyIds": c.company_ids or [],
+                            "companies": [lk.company(i) for i in (c.company_ids or []) if lk.company(i)],
+                            "isCrew": bool(c.is_crew)}
+                           for c in people if not c.is_crew or kind == "contact"][:lim]
+    if kind in ("any", "crew"):
+        out["crew"] = [{"id": c.id, "name": lk.person(c.id), "email": c.email or None, "phone": c.phone or None,
+                        "status": c.crew_status or "active", "departments": c.crew_departments or [],
+                        "roles": c.crew_roles or []}
+                       for c in people if c.is_crew][:lim]
+    return out
 
 
 def _schema(props: dict, required: list[str] | None = None) -> dict:
@@ -577,15 +674,46 @@ TOOLS = {
             "search": _SEARCH, "limit": _LIMIT,
         }),
     }),
+    "search_catalog": (tool_search_catalog, {
+        "title": "Search the price catalog",
+        "description": "Services (labor roles and their day, half-day, hourly and OT rates), products, fees and "
+                       "rental equipment, with the ids the quote and invoice edit tools take. company_id adds "
+                       "that client's negotiated service rates where they have any.",
+        "inputSchema": _schema({
+            "search": {"type": "string", "description": "Case-insensitive match on name, role, category."},
+            "kinds": {"type": "array", "items": {"type": "string", "enum": list(_CATALOG_KINDS)}},
+            "company_id": {"type": "integer"}, "limit": _LIMIT,
+        }),
+    }),
+    "find_people": (tool_find_people, {
+        "title": "Find companies, contacts and crew",
+        "description": "Companies, client contacts and crew members matching a name, email, role or company, "
+                       "with their ids.",
+        "inputSchema": _schema({
+            "search": {"type": "string"},
+            "kind": {"type": "string", "enum": ["any", "company", "contact", "crew"]}, "limit": _LIMIT,
+        }),
+    }),
 }
 
 _READ_ONLY_ANNOTATIONS = {"readOnlyHint": True, "destructiveHint": False,
                           "idempotentHint": True, "openWorldHint": False}
 
 
+_EDIT_ANNOTATIONS = {"readOnlyHint": False, "destructiveHint": False,
+                     "idempotentHint": False, "openWorldHint": False}
+
+
 def tools_list() -> list[dict]:
-    return [{"name": name, **meta, "annotations": {"title": meta["title"], **_READ_ONLY_ANNOTATIONS}}
-            for name, (_, meta) in TOOLS.items()]
+    reads = [{"name": name, **meta, "annotations": {"title": meta["title"], **_READ_ONLY_ANNOTATIONS}}
+             for name, (_, meta) in TOOLS.items()]
+    edits = [{"name": name, **meta, "annotations": {"title": meta["title"], **_EDIT_ANNOTATIONS}}
+             for name, (_, meta) in mcp_writes.WRITE_TOOLS.items()]
+    return reads + edits
+
+
+EDITS_OFF = ("Edits are switched off for this connection. An admin can turn on \"Allow edits\" in LTPApp "
+             "under Settings → Claude Connector; nothing was changed.")
 
 
 # ── JSON-RPC over HTTP ─────────────────────────────────────────────────────
@@ -659,13 +787,22 @@ async def mcp_post(request: Request):
             return _rpc_error(msg_id, -32602, "Invalid params")
         name = params.get("name")
         entry = TOOLS.get(name)
-        if entry is None:
+        write = mcp_writes.WRITE_TOOLS.get(name)
+        if entry is None and write is None:
             return _rpc_error(msg_id, -32602, f"Unknown tool: {name}")
         args = params.get("arguments") or {}
         if not isinstance(args, dict):
             return _rpc_error(msg_id, -32602, "arguments must be an object")
         try:
-            result = await entry[0](args)
+            if write is not None:
+                grant, user = ident
+                if not getattr(grant, "allow_writes", False):
+                    raise ToolError(EDITS_OFF)
+                result = await write[0](args, grant, user)
+            else:
+                result = await entry[0](args)
+        except mcp_writes.WriteError as e:
+            return _rpc_result(msg_id, {"content": [{"type": "text", "text": str(e)}], "isError": True})
         except ToolError as e:
             return _rpc_result(msg_id, {"content": [{"type": "text", "text": str(e)}], "isError": True})
         except (TypeError, ValueError) as e:

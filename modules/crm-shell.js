@@ -380,11 +380,7 @@ window.CRMView = function CRMView({ companies, setCompanies, contacts, setContac
       onClose: function() { window.LTPRouter.goBack(); },
       onSave: function(d) {
         // Check for duplicates
-        var dupes = contacts.filter(function(c) {
-          if (d.firstName && d.lastName && c.firstName.toLowerCase() === d.firstName.toLowerCase() && c.lastName.toLowerCase() === d.lastName.toLowerCase()) return true;
-          if (d.email && c.email && c.email.toLowerCase() === d.email.toLowerCase()) return true;
-          return false;
-        });
+        var dupes = window.LTP_similarContacts(contacts, d);   // components/domain-flows.js
         if (dupes.length > 0) {
           var names = dupes.map(function(c) { return c.firstName + " " + c.lastName + (c.email ? " (" + c.email + ")" : ""); }).join(", ");
           if (!window.confirm("A similar contact already exists:\n\n" + names + "\n\nCreate anyway?")) return;
