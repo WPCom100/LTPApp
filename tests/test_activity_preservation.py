@@ -284,6 +284,89 @@ def test_client_authored_entries_still_persist():
     _check("client-authored entry persisted", "act-client-1" in ids, str(ids))
 
 
+def test_a_save_keeps_every_earlier_entry_attributed_as_stored():
+    """Saving a document stamped EVERY history entry with the saver, so a
+    client's "opened" and "accepted" entries came to read as whoever next
+    saved the quote. Only entries new to the row take the saver now; one
+    already on the row keeps its stored attribution, even if the payload
+    tries to rename it."""
+    client, _ = _setup()
+    created = client.post("/api/quotes", json={"clientType": "company", "status": "sent"},
+                          cookies=_cookies()).json()
+
+    async def client_entries():
+        from sqlalchemy import select
+        from sqlalchemy.orm.attributes import flag_modified
+        from backend.database import async_session
+        async with async_session() as db:
+            row = (await db.execute(select(models.Quote).where(models.Quote.id == created["id"]))).scalar_one()
+            row.activity = list(row.activity or []) + [
+                {"id": "va-open", "date": "2026-12-01", "time": "09:00", "type": "recipient_opened",
+                 "user": "Russell Caudle", "userId": None, "message": "Opened"},
+                {"id": "va-acc", "date": "2026-12-01", "time": "09:05", "type": "client_accepted",
+                 "user": "Russell Caudle", "message": "Quote accepted by client"},
+            ]
+            flag_modified(row, "activity")
+            await db.commit()
+    asyncio.run(client_entries())
+
+    row = client.get(f"/api/quotes/{created['id']}", cookies=_cookies()).json()
+    acts = [dict(a) for a in row["activity"]]
+    for a in acts:
+        if a["id"] == "va-acc":
+            a["user"], a["userId"] = "Forged Name", 999
+    acts.append({"id": "act-new", "date": "2026-12-03", "time": "20:18", "type": "saved",
+                 "user": "Someone Else", "userId": 5, "message": "Quote saved (1 change)"})
+    body = {k: v for k, v in row.items() if k != "_rev"}
+    body["activity"] = acts
+    r = client.put(f"/api/quotes/{created['id']}", json=body,
+                   headers={"If-Match": row["_rev"]}, cookies=_cookies())
+    _check("PUT accepted", r.status_code == 200, r.text[:200])
+    by_id = {a["id"]: a for a in r.json()["activity"]}
+    _check("the client's open keeps its name", by_id["va-open"]["user"] == "Russell Caudle", str(by_id["va-open"]))
+    _check("and its empty user id", by_id["va-open"]["userId"] is None)
+    _check("a forged rename of an earlier entry is put back", by_id["va-acc"]["user"] == "Russell Caudle",
+           str(by_id["va-acc"]))
+    _check("with no user id added where it had none", "userId" not in by_id["va-acc"], str(by_id["va-acc"]))
+    _check("the new entry is the saver's", by_id["act-new"]["user"] == "Activity Admin"
+           and isinstance(by_id["act-new"]["userId"], int), str(by_id["act-new"]))
+    created_entries = [a for a in r.json()["activity"] if a.get("type") == "created"]
+    _check("the created entry keeps its creator", all(a.get("user") == "Activity Admin" for a in created_entries),
+           str(created_entries))
+
+
+def test_a_schedule_save_keeps_earlier_schedule_entries_attributed():
+    client, _ = _setup()
+    proj = client.post("/api/projects", json={"name": "Attribution project", "status": "upcoming", "category": "Labor",
+                                              "startDate": "2026-12-01", "endDate": "2026-12-01", "schedule": [], "scheduleActivity": [
+        {"id": "sa-1", "date": "2026-12-01", "time": "10:00", "type": "saved", "message": "Schedule saved",
+         "user": "x", "userId": 1}]}, cookies=_cookies())
+    _check("project created", proj.status_code == 200, proj.text[:200])
+    proj = proj.json()
+
+    async def other_user():
+        from sqlalchemy import select
+        from sqlalchemy.orm.attributes import flag_modified
+        from backend.database import async_session
+        async with async_session() as db:
+            row = (await db.execute(select(models.Project).where(models.Project.id == proj["id"]))).scalar_one()
+            row.schedule_activity = [dict(row.schedule_activity[0], user="Crew Lead", userId=77)]
+            flag_modified(row, "schedule_activity")
+            await db.commit()
+    asyncio.run(other_user())
+
+    row = client.get(f"/api/projects/{proj['id']}", cookies=_cookies()).json()
+    body = {k: v for k, v in row.items() if k != "_rev"}
+    body["scheduleActivity"] = row["scheduleActivity"] + [
+        {"id": "sa-2", "date": "2026-12-03", "time": "20:00", "type": "saved", "message": "Schedule saved"}]
+    r = client.put(f"/api/projects/{proj['id']}", json=body, headers={"If-Match": row["_rev"]}, cookies=_cookies())
+    _check("project PUT accepted", r.status_code == 200, r.text[:200])
+    by_id = {a["id"]: a for a in r.json()["scheduleActivity"]}
+    _check("the earlier schedule entry keeps its author", by_id["sa-1"]["user"] == "Crew Lead"
+           and by_id["sa-1"]["userId"] == 77, str(by_id["sa-1"]))
+    _check("the new one is the saver's", by_id["sa-2"]["user"] == "Activity Admin", str(by_id["sa-2"]))
+
+
 # ── The merge helper itself ──────────────────────────────────────────────────
 
 def test_merge_semantics():
@@ -315,6 +398,8 @@ def main() -> int:
     tests = [
         test_a_stale_client_put_no_longer_erases_the_send_record,
         test_client_authored_entries_still_persist,
+        test_a_save_keeps_every_earlier_entry_attributed_as_stored,
+        test_a_schedule_save_keeps_earlier_schedule_entries_attributed,
         test_merge_semantics,
     ]
     failed = 0

@@ -112,7 +112,13 @@ window.LTP_timeAgo = function(iso) {
 // ── Shared Utilities ─────────────────────────────────────────────────────────
 var _idCounter = 0;
 window.LTP_genId = function(prefix) { _idCounter++; return (prefix || "x") + "-" + Date.now() + "-" + _idCounter; };
-window.LTP_todayISO = function() { return new Date().toISOString().substring(0, 10); };
+// Today's LOCAL calendar date. Every history entry pairs this date with the
+// local clock time (toTimeString), so a UTC date here stamped anything done
+// after 6 PM Central with tomorrow's date beside tonight's time.
+window.LTP_todayISO = function() {
+  var d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+};
 
 // 256-bit URL-safe random token, equivalent to Python's secrets.token_urlsafe(32).
 // Used by quote/invoice save flows to mint a share_token at the moment of
