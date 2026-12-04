@@ -15,6 +15,7 @@ Covers:
     the shifts the crew member now holds; notify false sends nothing
   - draft quotes: created, lines priced from the catalog, a line changed, the
     discount set; dry_run saves nothing; a sent quote is refused
+  - add_quote_note: a note line on a sent quote, totals and status unchanged
   - labor priced from the schedule onto a new draft quote
   - Create Invoice on an accepted quote, and a blank invoice with lines
   - the short-lived session each edit signs in with is gone afterwards
@@ -366,6 +367,24 @@ def test_draft_quote_lines_discount_and_dry_run(client):
 
     assert "Only a draft" in _err(client, t, "add_quote_items", {"quote_id": QUOTE_SENT, "items": [{"type": "fee", "id": FEE}]})
 
+
+
+def test_note_on_a_sent_quote_changes_nothing_billed(client):
+    t = _editor(client)
+    before = _get(client, f"/api/quotes/{QUOTE_SENT}")
+    dry = _call(client, t, "add_quote_note", {"quote_id": QUOTE_SENT, "text": "PO 8312700019", "dry_run": True})
+    assert dry["saved"] is False
+    assert _get(client, f"/api/quotes/{QUOTE_SENT}")["sections"] == before["sections"]
+    res = _call(client, t, "add_quote_note", {"quote_id": QUOTE_SENT, "text": "PO 8312700019"})
+    assert res["saved"] is True and res["status"] == "sent"
+    assert res["sections"][0]["lines"][0] == {"lineId": res["addedLineId"], "type": "note", "text": "PO 8312700019"}
+    assert res["totalBeforeTax"] == dry["totalBeforeTax"]
+    row = _get(client, f"/api/quotes/{QUOTE_SENT}")
+    assert row["status"] == "sent" and row["sections"][0]["items"][0]["text"] == "PO 8312700019"
+    assert any(e.get("via") == "claude" and "Quote saved" in (e.get("message") or "") for e in row["activity"])
+    assert "shareToken" not in res
+    draft = _call(client, t, "create_quote", {"project_id": PROJ})
+    assert "add_quote_items" in _err(client, t, "add_quote_note", {"quote_id": draft["quoteId"], "text": "PO 1"})
 
 def test_schedule_labor_to_quote_then_invoice(client):
     t = _editor(client)

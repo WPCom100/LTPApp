@@ -112,6 +112,23 @@ test("save_quote appends the save's history entry and mints a share token", () =
   assert.strictEqual(res.entry.user, "Test Admin");
 });
 
+test("add_note_top puts a note first on a locked quote and changes nothing billed", () => {
+  const q = { id: 9, status: "accepted", clientType: "company", companyId: 1, globalDiscount: { type: "none", value: 0 },
+    sections: [{ id: "s1", label: "Labor", customDates: false, pricedStartDate: "", pricedEndDate: "",
+      items: [{ id: "i1", type: "fee", name: "Delivery", qty: 1, unitPrice: 150 }] }], activity: [] };
+  const res = OPS.add_note_top(w, { doc: q, text: "PO 8312700019", projects: [], companies: [{ id: 1, name: "Allen ISD" }] });
+  const items = res.doc.sections[0].items;
+  assert.strictEqual(items[0].type, "note");
+  assert.strictEqual(items[0].text, "PO 8312700019");
+  assert.deepStrictEqual(items.slice(1), q.sections[0].items);
+  assert.strictEqual(res.doc.status, "accepted");
+  assert.strictEqual(res.doc.sections[0].pricedStartDate, "", "no rental restamp on a locked quote");
+  assert.strictEqual(res.entry.message, "Quote saved (1 change)");
+  assert.strictEqual(res.doc.activity.length, 1);
+  refuses(() => OPS.add_note_top(w, { doc: q, text: "   " }), /needs text/);
+  refuses(() => OPS.add_note_top(w, { doc: Object.assign({}, q, { sections: [] }), text: "PO 1" }), /no sections/);
+});
+
 // ── Invoices ───────────────────────────────────────────────────────────────
 test("new_invoice counts the due date from the invoice date", () => {
   const inv = OPS.new_invoice(w, { fields: { invoiceDate: "2026-12-01" } });
