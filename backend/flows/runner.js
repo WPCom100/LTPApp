@@ -258,6 +258,31 @@ const OPS = {
     return { doc, entry: rec.entry };
   },
 
+  // A note line at the top of a quote that is no longer a draft (sent,
+  // accepted or converted), for a reference the client's paperwork needs, such
+  // as a PO number. The screens lock those quotes; this adds a note and nothing
+  // else: no price, qty, discount, section dates or status change. A note is
+  // outside the totals and the QuickBooks tax signature (quotes-builder.js
+  // quoteQbSignature skips notes). The history entry is the save's own
+  // (LTP_quoteSaveRecord), but the record keeps the quote's sections as they
+  // were plus the note: the rental-window restamp a draft save applies is not
+  // applied to a locked quote.
+  add_note_top(w, inp) {
+    const doc = inp.doc;
+    if (!w.LTP_noteHasText(inp.text || "")) fail("a note needs text");
+    const sections = (doc.sections || []).slice();
+    if (!sections.length) fail("the quote has no sections to put a note in");
+    const line = w.LTP_catalogLine("note", { text: inp.text });
+    sections[0] = Object.assign({}, sections[0], { items: [line].concat(sections[0].items || []) });
+    const after = Object.assign({}, doc, { sections });
+    const rec = w.LTP_quoteSaveRecord(doc, after, inp.projects || [], inp.companies || []);
+    const changes = w.LTP_quoteChanges(doc, after, inp.projects || [], inp.companies || []) || [];
+    const n = changes.length;
+    const entry = Object.assign({}, rec.entry, {
+      message: "Quote saved" + (n ? " (" + n + " change" + (n > 1 ? "s" : "") + ")" : ""), changes });
+    return { doc: Object.assign({}, after, { activity: (doc.activity || []).concat([entry]) }), line, entry };
+  },
+
   // What an invoice save writes (LTP_invoiceSaveRecord).
   save_invoice(w, inp) {
     let rec;

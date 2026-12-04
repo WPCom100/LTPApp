@@ -41,6 +41,7 @@ are switched off and changes nothing.
 | `confirm_crew` | Labor's Confirm on a request the crew member accepted: positions accepted → confirmed, pay locked, and, like **Confirm & Notify**, the app sends them its standard confirmation email (template `crewConfirmed`, nothing written by Claude). `notify: false` is Confirm Quietly. **The only edit tool that emails anyone.** The dry run names who would get the email and for which shifts. |
 | `withdraw_crew_request` | Withdraws a still-pending request and reopens its positions, without emailing the crew member. |
 | `create_quote`, `add_quote_items`, `edit_quote_line`, `update_quote` | Draft quotes: header, catalog lines priced as the Add Item picker prices them (client rates, rental dates), line changes, discount. |
+| `add_quote_note` | A note line, such as a client's PO number, at the top of a sent, accepted or converted quote. The screens lock those quotes; this adds the note only, with totals, prices, discount, dates and status unchanged (notes are outside the totals and the QuickBooks tax check), and sends nothing. |
 | `add_schedule_labor` | The Schedule Builder's Send to Quote / Invoice: the saved schedule priced into labor lines on a new or existing draft. |
 | `create_invoice_from_quote` | Create Invoice on an accepted quote (optionally Mark All Delivered first); marks the lines invoiced on the quote. |
 | `create_invoice`, `add_invoice_items`, `edit_invoice_line` | Blank draft invoices and their lines. |
