@@ -27,7 +27,9 @@ Gates
 -----
 - The connection's "Allow edits" switch (mcp_grants.allow_writes, Settings →
   Claude Connector) is off by default; every edit tool refuses until it's on.
-- Quotes and invoices are changed only while they are drafts.
+- Quotes and invoices are changed only while they are drafts. The one
+  exception is add_quote_note: a note line (a PO number, say) at the top of a
+  sent, accepted or converted quote, with totals, status and prices untouched.
 - Every tool takes `dry_run`, which builds the change and reports it without
   saving anything.
 - New history entries carry "(via Claude)" and `via: "claude"`; the server
@@ -1019,6 +1021,45 @@ async def tool_update_quote(args, grant, user):
 
 # ── Labor from the schedule ─────────────────────────────────────────────────
 
+_NOTE_STATUSES = ("sent", "accepted", "converted")
+
+
+async def tool_add_quote_note(args, grant, user):
+    """A note line (a PO number, say) at the top of a quote that is no longer a
+    draft. The screens lock sent-and-later quotes' lines; this adds the one
+    thing that changes nothing billed: a note, outside the totals and the
+    QuickBooks tax signature. Status, prices, discount and dates stay as they
+    are, and nothing is sent."""
+    qid = _int(args, "quote_id", True)
+    text = _str(args, "text", True, 2000)
+    dry = _dry(args)
+
+    async def go(ctx: _Ctx):
+        doc = await ctx.app.get(f"/api/quotes/{qid}")
+        status = doc.get("status")
+        if status == "draft":
+            raise WriteError("That quote is still a draft; add the note with add_quote_items (type note).")
+        if status not in _NOTE_STATUSES:
+            raise WriteError(f"That quote is {status}. A note can be added to a sent, accepted or converted quote only.")
+        res = await ctx.run("add_note_top", {"doc": doc, "text": text, "projects": await ctx.list("projects"),
+                                             "companies": await ctx.list("companies")})
+        after = res["doc"]
+        before_t, after_t = _calc_totals(doc), _calc_totals(after)
+        if any(_money(before_t[k]) != _money(after_t[k]) for k in ("subtotal", "adjusted", "preTax")) \
+                or after.get("status") != status:
+            raise WriteError("Adding the note would have changed the quote's totals or status, so nothing was saved.")
+        _mark_new(doc.get("activity"), after.get("activity"))
+        saved = after
+        if not dry:
+            body = {k: v for k, v in after.items() if k not in ("_rev", "shareToken")}
+            saved = await ctx.app.put(f"/api/quotes/{qid}", body, doc.get("_rev"))
+        return {**_saved(dry), "addedLineId": res["line"].get("id"), "position": "top of the first section",
+                "note": "Only a note line was added; totals, status and prices are unchanged and nothing was sent.",
+                **_doc_out(saved, "quote")}
+
+    return await _with_app(user, go)
+
+
 async def tool_add_schedule_labor(args, grant, user):
     pid = _int(args, "project_id", True)
     kind = args.get("document") or "quote"
@@ -1298,6 +1339,14 @@ WRITE_TOOLS = {
                                 "price": {"type": ["number", "null"]},
                                 "rate_type": {"type": "string", "enum": ["day", "half", "hourly", "ot"]},
                                 "notes": {"type": "string"}, "text": {"type": "string"}}, ["quote_id", "line_id"]),
+    }),
+    "add_quote_note": (tool_add_quote_note, {
+        "title": "Add a note to a sent or accepted quote",
+        "description": "Put a note line (for example a client's PO number) at the top of a quote that is sent, "
+                       "accepted or converted, which the other quote tools can't change. Only the note is added: "
+                       "no price, qty, discount, date or status change, totals stay the same, and nothing is sent. "
+                       "For a draft use add_quote_items with a note line.",
+        "inputSchema": _schema({"quote_id": _INT, "text": {"type": "string"}}, ["quote_id", "text"]),
     }),
     "update_quote": (tool_update_quote, {
         "title": "Update a draft quote",
