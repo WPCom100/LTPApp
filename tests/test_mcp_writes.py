@@ -119,7 +119,10 @@ def _setup():
                 db.add(models.Quote(id=QUOTE_SENT, client_type="company", company_id=CO, project_id=PROJ,
                                     status="sent", share_token="mcpw-sent-quote-share-token",
                                     sections=[{"id": "qs1", "label": "Labor", "items": []}],
-                                    global_discount={"type": "none", "value": 0}, activity=[]))
+                                    global_discount={"type": "none", "value": 0},
+                                    activity=[{"id": "va-client-open", "date": "2026-12-01", "time": "09:00",
+                                               "type": "recipient_opened", "user": "Russell Caudle",
+                                               "userId": None, "message": "Opened by Russell Caudle"}]))
                 await db.commit()
 
         asyncio.run(seed())
@@ -382,6 +385,9 @@ def test_note_on_a_sent_quote_changes_nothing_billed(client):
     row = _get(client, f"/api/quotes/{QUOTE_SENT}")
     assert row["status"] == "sent" and row["sections"][0]["items"][0]["text"] == "PO 8312700019"
     assert any(e.get("via") == "claude" and "Quote saved" in (e.get("message") or "") for e in row["activity"])
+    # The save keeps the client's own history entry attributed to the client.
+    opened = next(e for e in row["activity"] if e.get("id") == "va-client-open")
+    assert opened["user"] == "Russell Caudle" and opened["userId"] is None
     assert "shareToken" not in res
     draft = _call(client, t, "create_quote", {"project_id": PROJ})
     assert "add_quote_items" in _err(client, t, "add_quote_note", {"quote_id": draft["quoteId"], "text": "PO 1"})

@@ -358,15 +358,18 @@ async def _validate_fks(mapped: dict, model_cls, db: AsyncSession) -> None:
             )
 
 
-def _stamp_activity(data: dict, user: models.User) -> dict:
-    """Overwrite client-supplied attribution fields with the authenticated
-    user's identity. Prevents a (compromised or malicious) frontend from
-    forging "who did what" records.
+_STAMPED_LISTS = (("activity", "activity", "user", "userId"),
+                  ("scheduleActivity", "schedule_activity", "user", "userId"),
+                  ("notes", "notes", "author", "authorId"))
 
-    Walks three keys, all of which are dated event lists with an attribution
-    field that the client formerly trusted but the server now enforces:
-      - `activity`           Quote.activity, Invoice.activity (and any future
-                             entity with the same shape). Entries:
+
+def _stamp_activity(data: dict, user: models.User, stored=None) -> dict:
+    """Attribute NEW history entries to the authenticated user, and keep every
+    entry already on the row attributed exactly as stored. Prevents a
+    (compromised or malicious) frontend from forging "who did what" records.
+
+    Walks three keys, all dated event lists with an attribution field:
+      - `activity`           Quote.activity, Invoice.activity. Entries:
                              {id, date, time, type, message, user, userId, changes}
                              We stamp user + userId.
       - `scheduleActivity`   Project.scheduleActivity. Same shape, same stamping.
@@ -376,27 +379,40 @@ def _stamp_activity(data: dict, user: models.User) -> dict:
                              a plain string (Quote.notes, Invoice.notes,
                              Equipment.notes, etc. — those are Text columns).
 
-    Always stamps (doesn't try to detect legacy entries) — the net effect is
-    that the most recent save attributes its OWN actor, which is correct.
+    `stored` is the row being updated (None on create). An incoming entry whose
+    id is already in the row's list is an existing record: it gets the STORED
+    attribution back, whoever is saving. Stamping every entry with the saver
+    re-attributed a document's whole history on each save, so a client's
+    "opened" and "accepted" entries came to read as whoever next saved the
+    quote. Only entries the row has never seen are stamped with the saver.
     Returns the dict for chaining."""
-    for key in ("activity", "scheduleActivity"):
+    for key, col, name_key, id_key in _STAMPED_LISTS:
         entries = data.get(key)
         if not isinstance(entries, list):
             continue
+        known = {}
+        if stored is not None:
+            for e in (getattr(stored, col, None) or []):
+                if isinstance(e, dict) and e.get("id") is not None:
+                    known[e["id"]] = e
         for entry in entries:
-            if isinstance(entry, dict):
-                entry["userId"] = user.id
-                entry["user"] = user.name
-    notes = data.get("notes")
-    if isinstance(notes, list):
-        for entry in notes:
-            # Only stamp entries that look like attribution-bearing notes
-            # (have an `author` key). Defensive: prevents accidentally adding
-            # author fields to some other entity's "notes" array if one is
-            # introduced later with a different shape.
-            if isinstance(entry, dict) and "author" in entry:
-                entry["author"] = user.name
-                entry["authorId"] = user.id   # future-proof; frontend ignores extras
+            # Only stamp entries that look like attribution-bearing records.
+            # For `notes` that means an `author` key: defensive, so some other
+            # entity's "notes" array with a different shape is left alone.
+            if not isinstance(entry, dict):
+                continue
+            if key == "notes" and "author" not in entry:
+                continue
+            prior = known.get(entry.get("id")) if entry.get("id") is not None else None
+            if prior is not None:
+                for k in (name_key, id_key):
+                    if k in prior:
+                        entry[k] = prior[k]
+                    else:
+                        entry.pop(k, None)
+            else:
+                entry[name_key] = user.name
+                entry[id_key] = user.id
     return data
 
 
@@ -583,14 +599,16 @@ def _crud_routes(router, path, model_cls, has_activity: bool):
                 detail={"field": "id", "reason": "body id must match URL id"},
             )
         validate(model_cls, data)
-        if has_activity:
-            data = _stamp_activity(data, user)
         result = await db.execute(select(model_cls).where(model_cls.id == item_id))
         row = result.scalar_one_or_none()
         if not row:
             # Proper REST: PUT to nonexistent id is 404. New rows go through
             # POST. The frontend's syncEntity routes accordingly.
             raise HTTPException(status_code=404, detail=f"{path} {item_id} not found")
+        if has_activity:
+            # After the row is read: entries it already holds keep their
+            # stored attribution; only new ones are stamped with this user.
+            data = _stamp_activity(data, user, row)
         # Optimistic concurrency — BEFORE any mutation, so a rejected write
         # leaves the row untouched. The mapped write goes along so a stale
         # token carrying identical content can be recognised as the no-op it

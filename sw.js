@@ -456,7 +456,7 @@
 // there too; the phone and email helpers moved from ui.js to theme.js.
 // quotes-builder.js, schedule-builder.js, invoices.js, labor.js, crm-shell.js,
 // entity-quick-form.js, ui.js, theme.js, domain-flows.js, settings.js.
-var CACHE_VERSION = 'ltp-shell-v128';
+var CACHE_VERSION = 'ltp-shell-v129';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',
