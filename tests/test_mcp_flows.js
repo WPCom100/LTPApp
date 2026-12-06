@@ -271,6 +271,14 @@ test("crm_check crew: a roster record, name required", () => {
   refuses(() => OPS.crm_check(w, { kind: "crew", record: { firstName: "C", lastName: "T", email: "nope" } }), /email/);
 });
 
+test("crm_check crew: update_crew's check of a changed phone tidies it like the form", () => {
+  const res = OPS.crm_check(w, { kind: "crew", contacts: [], record: { firstName: "Charles", lastName: "Seals", phone: "214.205.4220" } });
+  assert.strictEqual(res.record.phone, "(214) 205-4220");
+  assert.strictEqual(OPS.crm_check(w, { kind: "crew", record: { firstName: "C", lastName: "S", phone: "+1 214 205 4220" } }).record.phone, "(214) 205-4220");
+  assert.strictEqual(OPS.crm_check(w, { kind: "crew", record: { firstName: "C", lastName: "S", phone: "" } }).record.phone, "");
+  refuses(() => OPS.crm_check(w, { kind: "crew", record: { firstName: "C", lastName: "S", phone: "12345" } }), /7, 10 or 11 digits/);
+});
+
 test("crm_check company: status and exemption code", () => {
   const res = OPS.crm_check(w, { kind: "company", record: { name: "  Wakeland HS ", taxable: false, taxExemptionReason: "" } });
   assert.strictEqual(res.record.name, "Wakeland HS");

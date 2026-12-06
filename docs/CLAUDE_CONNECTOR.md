@@ -35,6 +35,7 @@ are switched off and changes nothing.
 | `create_company` | A client or vendor company, with the company form's defaults. Refuses an existing name unless `allow_duplicate`. |
 | `create_contact` | A client contact. Name, email, phone and role required, as in the form. Refuses a likely duplicate unless `allow_duplicate`. |
 | `create_crew` | A crew roster member (active). **No crew portal invitation is sent** (use `send_crew_portal_invite`). |
+| `update_crew` | The Crew tab's **Edit Crew Member** on an existing crew member: only the fields given change (name, email, phone, title, departments, roles, notes, minimum day rate, active/inactive), with the form's checks (name required, valid email and phone, phone tidied, known departments), saved by `PUT /api/contacts/{id}` with the row's `If-Match`. Sends nothing. Setting someone inactive who still holds requested, accepted or confirmed positions needs `confirm_deactivate`, like the form's **Deactivate Anyway**; their assignments stay. |
 | `create_project` / `update_project` | A job, as the project form saves it. Date changes are refused if scheduled days would fall outside, and quotes priced on the old dates are reported. |
 | `edit_schedule` | Add or move days, add positions, assign or release crew, saved like the Schedule Builder. Crew conflicts stop the save until `confirm_conflicts`. Crew who would normally get a notice are named; nothing is sent or queued. |
 | `book_crew_directly` | Labor's "Book directly": positions confirmed and pay locked, no email. |
