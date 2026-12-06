@@ -374,14 +374,27 @@ async def tool_create_contact(args, grant, user):
 _DEFAULT_DEPARTMENTS = ["Lighting", "Audio", "Video", "Stage", "Rigging", "Production"]
 
 
-async def tool_create_crew(args, grant, user):
-    min_cost = args.get("min_day_cost", 0)
+def _min_day_cost(args) -> float:
+    v = args.get("min_day_cost", 0)
+    if isinstance(v, bool):
+        raise WriteError("min_day_cost must be a number.")
     try:
-        min_cost = float(min_cost or 0)
+        v = float(v or 0)
     except (TypeError, ValueError):
         raise WriteError("min_day_cost must be a number.")
-    if min_cost < 0:
+    if v < 0:
         raise WriteError("min_day_cost can't be negative.")
+    return v
+
+
+async def _check_departments(ctx, departments):
+    allowed = (await ctx.settings()).get("crewDepartmentOptions") or _DEFAULT_DEPARTMENTS
+    if [d for d in departments or [] if d not in allowed]:
+        raise WriteError(f"Departments must be from: {', '.join(allowed)}.")
+
+
+async def tool_create_crew(args, grant, user):
+    min_cost = _min_day_cost(args)
     rec = {"firstName": _str(args, "first_name", True, 100), "lastName": _str(args, "last_name", True, 100),
            "email": _str(args, "email", max_len=255) or "", "phone": _str(args, "phone", max_len=50) or "",
            "role": _str(args, "role", max_len=100) or "",
@@ -390,10 +403,7 @@ async def tool_create_crew(args, grant, user):
     dry = _dry(args)
 
     async def go(ctx: _Ctx):
-        allowed = (await ctx.settings()).get("crewDepartmentOptions") or _DEFAULT_DEPARTMENTS
-        bad = [d for d in rec["crewDepartments"] if d not in allowed]
-        if bad:
-            raise WriteError(f"Departments must be from: {', '.join(allowed)}.")
+        await _check_departments(ctx, rec["crewDepartments"])
         contacts = await ctx.list("contacts")
         out = await ctx.run("crm_check", {"kind": "crew", "record": rec, "contacts": contacts})
         if out["similar"] and not args.get("allow_duplicate"):
@@ -407,6 +417,112 @@ async def tool_create_crew(args, grant, user):
                 "crewStatus": record.get("crewStatus"), "departments": record.get("crewDepartments") or [],
                 "roles": record.get("crewRoles") or [],
                 "note": "No crew portal invitation was sent; send one with send_crew_portal_invite if they need one."}
+
+    return await _with_app(user, go)
+
+
+# The crew form's fields (labor.js, Edit Crew Member), by tool argument.
+_CREW_TEXT = {"first_name": ("firstName", 100), "last_name": ("lastName", 100), "email": ("email", 255),
+              "phone": ("phone", 50), "role": ("role", 100), "notes": ("crewNotes", 4000)}
+_CREW_LISTS = {"departments": "crewDepartments", "roles": "crewRoles"}
+_LIVE_POSITION = ("requested", "accepted", "confirmed")
+
+
+def _crew_patch(args) -> dict:
+    out = {}
+    for a, (k, n) in _CREW_TEXT.items():
+        if args.get(a) is not None:
+            v = _str(args, a, max_len=n)
+            out[k] = v if a == "notes" else v.strip()
+    for a, k in _CREW_LISTS.items():
+        if args.get(a) is None:
+            continue
+        v = args[a]
+        if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+            raise WriteError(f"{a} must be a list of names.")
+        seen = []
+        for x in (x.strip() for x in v):
+            if x and x not in seen:
+                seen.append(x)
+        out[k] = seen
+    if args.get("min_day_cost") is not None:
+        out["minDayCost"] = _min_day_cost(args)
+    if args.get("status") is not None:
+        if args["status"] not in ("active", "inactive"):
+            raise WriteError("status must be active or inactive.")
+        out["crewStatus"] = args["status"]
+    return out
+
+
+def _crew_out(c: dict) -> dict:
+    return {"crewId": c.get("id"), "name": _person(c), "email": c.get("email") or None,
+            "phone": c.get("phone") or None, "role": c.get("role") or None,
+            "status": c.get("crewStatus") or "active", "departments": c.get("crewDepartments") or [],
+            "roles": c.get("crewRoles") or [], "notes": c.get("crewNotes") or "",
+            "minDayCost": _money(c.get("minDayCost"))}
+
+
+def _live_positions(projects, crew_id) -> list[dict]:
+    """The positions the crew member still holds as requested, accepted or
+    confirmed, counted as the Crew tab counts them before it deactivates
+    someone (labor.js aggregatePositions: dated shifts and flat-rate)."""
+    out = []
+    for p in projects or []:
+        rows = [(s, pos) for s in p.get("schedule") or [] if s.get("date") for pos in s.get("positions") or []]
+        rows += [(None, pos) for pos in p.get("fixedPositions") or [] if pos]
+        for s, pos in rows:
+            if pos.get("crewId") == crew_id and pos.get("status") in _LIVE_POSITION:
+                out.append({"projectId": p.get("id"), "project": p.get("name"), "positionId": pos.get("id"),
+                            "date": (s or {}).get("date") or None, "status": pos.get("status")})
+    return out
+
+
+async def tool_update_crew(args, grant, user):
+    """The Crew tab's Edit Crew Member: change only the fields given, with the
+    form's checks (name required, email and phone valid, phone tidied, known
+    departments), saved by PUT /api/contacts/{id} like the form's Save. Setting
+    someone inactive who still holds live positions needs confirm_deactivate,
+    as the form's "Deactivate Anyway" does; their assignments stay."""
+    cid = _int(args, "crew_id", True)
+    patch = _crew_patch(args)
+    if not patch:
+        raise WriteError("Nothing to change: give at least one field.")
+    dry = _dry(args)
+
+    async def go(ctx: _Ctx):
+        crew = _by_id(await ctx.list("contacts"), cid, "crew member")
+        if not crew.get("isCrew"):
+            raise WriteError(f"{_person(crew)} isn't on the crew roster.")
+        cur = await ctx.app.get(f"/api/contacts/{cid}")
+        if "crewDepartments" in patch:
+            await _check_departments(ctx, patch["crewDepartments"])
+        # The form's checks, on the name it would save and the fields changed
+        # here (an untouched email or phone already on file isn't re-judged).
+        check = {"firstName": patch.get("firstName", cur.get("firstName") or ""),
+                 "lastName": patch.get("lastName", cur.get("lastName") or "")}
+        check.update({k: patch[k] for k in ("email", "phone") if k in patch})
+        out = await ctx.run("crm_check", {"kind": "crew", "record": check, "contacts": []})
+        if "phone" in patch:
+            patch["phone"] = out["record"]["phone"]
+        changed = {k: {"from": cur.get(k), "to": v} for k, v in patch.items() if cur.get(k) != v}
+        res = {}
+        if changed.get("crewStatus", {}).get("to") == "inactive":
+            live = _live_positions(await ctx.list("projects"), cid)
+            if live and not args.get("confirm_deactivate"):
+                if not dry:
+                    raise WriteError(f"{_person(cur)} still holds {len(live)} requested, accepted or confirmed "
+                                     "position(s). Setting them inactive won't remove those assignments. Nothing was "
+                                     "saved; ask again with confirm_deactivate to deactivate anyway.")
+            if live:
+                res["livePositions"] = live
+                res["livePositionsNote"] = "Deactivating doesn't remove these assignments; address them in Labor."
+        merged = {**{k: v for k, v in cur.items() if k != "_rev"}, **patch}
+        if not dry and changed:
+            merged = await ctx.app.put(f"/api/contacts/{cid}", merged, cur.get("_rev"))
+        res = {**_saved(dry), **_crew_out(merged), "changed": changed, **res}
+        if not changed:
+            res.update(saved=False, note="Those values were already set; nothing changed.")
+        return res
 
     return await _with_app(user, go)
 
@@ -1408,6 +1524,26 @@ WRITE_TOOLS = {
             "roles": {"type": "array", "items": {"type": "string"}, "description": "Role codes from the rate card, e.g. L1, A1."},
             "notes": {"type": "string"}, "min_day_cost": {"type": "number"}, "allow_duplicate": {"type": "boolean"},
         }, ["first_name", "last_name"]),
+    }),
+    "update_crew": (tool_update_crew, {
+        "title": "Update a crew member",
+        "description": "Change an existing crew member's details as the Crew tab's Edit Crew Member saves them: name, "
+                       "email, phone, title, departments, roles, notes, minimum day rate, active or inactive. Only the "
+                       "fields given change; departments and roles replace the whole list. Phone is tidied like the "
+                       "form, e.g. (214) 555-0142. Sends nothing. Setting someone inactive who still holds requested, "
+                       "accepted or confirmed positions needs confirm_deactivate; their assignments stay. crew_id comes "
+                       "from find_people.",
+        "inputSchema": _schema({
+            "crew_id": _INT, "first_name": {"type": "string"}, "last_name": {"type": "string"},
+            "email": {"type": "string", "description": "Empty string clears it."},
+            "phone": {"type": "string", "description": "Empty string clears it."},
+            "role": {"type": "string", "description": "Title shown in the CRM."},
+            "departments": {"type": "array", "items": {"type": "string"}},
+            "roles": {"type": "array", "items": {"type": "string"}, "description": "Role codes from the rate card, e.g. L1, A1."},
+            "notes": {"type": "string"}, "min_day_cost": {"type": "number"},
+            "status": {"type": "string", "enum": ["active", "inactive"]},
+            "confirm_deactivate": {"type": "boolean"},
+        }, ["crew_id"]),
     }),
     "create_project": (tool_create_project, {
         "title": "Create a project",

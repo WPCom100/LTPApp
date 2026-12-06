@@ -5,6 +5,9 @@ Covers:
     until the connection's Allow edits switch is on
   - companies, contacts and crew: the forms' checks, duplicate refusal, and no
     crew invite
+  - update_crew: the Crew tab's edit, only the fields given, phone tidied,
+    the form's checks, and deactivating someone with live positions only on
+    confirm_deactivate (their assignments stay)
   - projects: created upcoming; date changes that strand scheduled days refused
   - schedule edits saved through PUT /api/projects with the change logged
     "(via Claude)"; a crew conflict stops the save until confirm_conflicts
@@ -244,7 +247,7 @@ def test_edit_tools_listed_and_off_by_default(client):
     t = _connect(client)
     tools = {x["name"]: x for x in _rpc(client, t, "tools/list").json()["result"]["tools"]}
     for name in ("create_project", "edit_schedule", "create_quote", "create_invoice", "create_company",
-                 "create_contact", "create_crew", "book_crew_directly", "add_schedule_labor"):
+                 "create_contact", "create_crew", "update_crew", "book_crew_directly", "add_schedule_labor"):
         assert tools[name]["annotations"]["readOnlyHint"] is False, name
         assert "dry_run" in tools[name]["inputSchema"]["properties"], name
     assert tools["list_quotes"]["annotations"]["readOnlyHint"] is True
@@ -284,6 +287,89 @@ def test_create_company_contact_and_crew(client):
     assert row["isCrew"] is True and row["crewDepartments"] == ["Lighting"]
     assert "Departments must be from" in _err(client, t, "create_crew", {
         "first_name": "X", "last_name": "Y", "departments": ["Catering"]})
+
+
+CREW_EDIT = 17995  # clear of ids create_crew hands out (max + 1)
+PROJ_EDIT = 17905
+
+
+def _seed_crew_edit():
+    from backend.database import async_session
+
+    async def seed():
+        async with async_session() as db:
+            if await db.get(models.Contact, CREW_EDIT):
+                return
+            db.add(models.Contact(id=CREW_EDIT, first_name="Charles", last_name="Seals", is_crew=True,
+                                  crew_status="active", email="charles@crew.com", phone="",
+                                  crew_departments=["Audio"], crew_roles=["A1"], crew_notes="FUMC sound"))
+            await db.flush()
+            db.add(models.Project(id=PROJ_EDIT, name="Allen Choir", company_id=CO, category="Labor",
+                                  status="upcoming", start_date=D1, end_date=D1,
+                                  schedule=[{"id": "e-s1", "title": "Concert", "date": D1, "endDate": D1,
+                                             "time": "15:30", "endTime": "20:30", "positions": [
+                                                 {"id": "e-p1", "role": "A1", "serviceId": SVC_A1,
+                                                  "crewId": CREW_EDIT, "status": "confirmed"}]}],
+                                  fixed_positions=[], schedule_activity=[], notes=[], meetings=[]))
+            await db.commit()
+    asyncio.run(seed())
+
+
+def _contact(c, cid):
+    return next(x for x in _get(c, "/api/contacts") if x["id"] == cid)
+
+
+def test_update_crew_changes_only_what_is_given(client):
+    t = _editor(client)
+    _seed_crew_edit()
+
+    dry = _call(client, t, "update_crew", {"crew_id": CREW_EDIT, "phone": "214.205.4220", "dry_run": True})
+    assert dry["saved"] is False and dry["phone"] == "(214) 205-4220"
+    assert _contact(client, CREW_EDIT)["phone"] == ""
+
+    res = _call(client, t, "update_crew", {"crew_id": CREW_EDIT, "phone": "(214) 205-4220"})
+    assert res["saved"] is True and res["changed"] == {"phone": {"from": "", "to": "(214) 205-4220"}}
+    row = _contact(client, CREW_EDIT)
+    assert row["phone"] == "(214) 205-4220"
+    assert row["email"] == "charles@crew.com" and row["crewRoles"] == ["A1"] and row["crewNotes"] == "FUMC sound"
+    assert row["isCrew"] is True and row["crewStatus"] == "active"
+
+    again = _call(client, t, "update_crew", {"crew_id": CREW_EDIT, "phone": "2142054220"})
+    assert again["saved"] is False and again["changed"] == {}
+
+    res = _call(client, t, "update_crew", {"crew_id": CREW_EDIT, "roles": ["A1", "A2", "A1"], "departments": ["Audio", "Video"],
+                                           "notes": "Usual FUMC sound tech", "min_day_cost": 300, "email": ""})
+    row = _contact(client, CREW_EDIT)
+    assert row["crewRoles"] == ["A1", "A2"] and row["crewDepartments"] == ["Audio", "Video"]
+    assert row["crewNotes"] == "Usual FUMC sound tech" and row["minDayCost"] == 300 and row["email"] == ""
+    assert row["phone"] == "(214) 205-4220", "an untouched field stays"
+
+    assert "7, 10 or 11 digits" in _err(client, t, "update_crew", {"crew_id": CREW_EDIT, "phone": "12345"})
+    assert "doesn't look like an email" in _err(client, t, "update_crew", {"crew_id": CREW_EDIT, "email": "nope"})
+    assert "first and last name" in _err(client, t, "update_crew", {"crew_id": CREW_EDIT, "last_name": "  "})
+    assert "Departments must be from" in _err(client, t, "update_crew", {"crew_id": CREW_EDIT, "departments": ["Catering"]})
+    assert "Nothing to change" in _err(client, t, "update_crew", {"crew_id": CREW_EDIT})
+    assert "isn't on the crew roster" in _err(client, t, "update_crew", {"crew_id": CLIENT_PERSON, "phone": "2145550100"})
+    assert "No crew member with id" in _err(client, t, "update_crew", {"crew_id": 17999, "phone": "2145550100"})
+    assert _contact(client, CREW_EDIT)["phone"] == "(214) 205-4220"
+
+
+def test_update_crew_deactivates_only_on_confirm(client):
+    t = _editor(client)
+    _seed_crew_edit()
+    msg = _err(client, t, "update_crew", {"crew_id": CREW_EDIT, "status": "inactive"})
+    assert "confirm_deactivate" in msg and "1 requested, accepted or confirmed" in msg
+    assert _contact(client, CREW_EDIT)["crewStatus"] == "active"
+    dry = _call(client, t, "update_crew", {"crew_id": CREW_EDIT, "status": "inactive", "dry_run": True})
+    assert dry["saved"] is False and [p["positionId"] for p in dry["livePositions"]] == ["e-p1"]
+
+    res = _call(client, t, "update_crew", {"crew_id": CREW_EDIT, "status": "inactive", "confirm_deactivate": True})
+    assert res["saved"] is True and res["status"] == "inactive"
+    assert _contact(client, CREW_EDIT)["crewStatus"] == "inactive"
+    pos = _get(client, f"/api/projects/{PROJ_EDIT}")["schedule"][0]["positions"][0]
+    assert pos["crewId"] == CREW_EDIT and pos["status"] == "confirmed", "assignments stay"
+    back = _call(client, t, "update_crew", {"crew_id": CREW_EDIT, "status": "active"})
+    assert back["status"] == "active"
 
 
 # ── Projects ────────────────────────────────────────────────────────────────
