@@ -13,6 +13,10 @@ Covers:
   - confirm_crew: accepted → confirmed like Labor's Confirm, then the app's own
     crewConfirmed email through the notify route (stubbed here), listing only
     the shifts the crew member now holds; notify false sends nothing
+  - send_crew_requests: one request through the send route, positions
+    open → requested, the app's crewRequest email (stubbed); no token returned
+  - send_crew_portal_invite: the invite route, the app's invitation email
+    (stubbed); the sign-up link is never returned, even when mail fails
   - draft quotes: created, lines priced from the catalog, a line changed, the
     discount set; dry_run saves nothing; a sent quote is refused
   - add_quote_note: a note line on a sent quote, totals and status unchanged
@@ -550,3 +554,113 @@ def test_confirm_crew_quietly_sends_nothing(client, monkeypatch):
     assert res["emails"] == [] and "no email was sent" in res["note"] and sent == []
     row = _get(client, f"/api/projects/{PROJ_QUIET}")
     assert row["schedule"][0]["positions"][0]["status"] == "confirmed"
+
+
+# ── Crew requests and portal invitations (the app's own emails) ─────────────
+
+PROJ_REQ = 17903
+CREW_C = 17990  # clear of ids create_crew hands out (max + 1)
+
+
+def _seed_requests():
+    from backend.database import async_session
+
+    async def seed():
+        async with async_session() as db:
+            if await db.get(models.Project, PROJ_REQ):
+                return
+            db.add(models.Contact(id=CREW_C, first_name="Curtis", last_name="Hand", is_crew=True,
+                                  crew_status="active", email="curtis@crew.com"))
+            await db.flush()
+
+            def day(sid, d, pid, crew, status="open"):
+                return {"id": sid, "title": "Load In", "date": d, "endDate": d, "time": "12:00", "endTime": "22:00",
+                        "positions": [{"id": pid, "role": "L1", "serviceId": SVC, "crewId": crew, "status": status}]}
+            db.add(models.Project(id=PROJ_REQ, name="SCD at Edison's", company_id=CO, category="Labor",
+                                  status="upcoming", start_date=C1, end_date=C2,
+                                  schedule=[day("r-s1", C1, "r-p1", CREW_C), day("r-s2", C2, "r-p2", CREW_C),
+                                            # Not scheduled yet: never in a request.
+                                            day("r-s3", "", "r-p3", CREW_C),
+                                            day("r-s4", C2, "r-p4", CREW_A)],
+                                  fixed_positions=[], schedule_activity=[], notes=[], meetings=[]))
+            await db.commit()
+    asyncio.run(seed())
+
+
+def test_send_crew_requests_has_the_app_email_one_request(client, monkeypatch):
+    from backend.routes import crew as crew_routes
+    t = _editor(client)
+    _seed_requests()
+    sent = []
+
+    async def fake(db, user, contact, project, shifts, token, settings_data):
+        sent.append({"to": contact.email, "project": project.id, "positionIds": [s.get("positionId") for s in shifts]})
+        return {"emailed": True}
+    monkeypatch.setattr(crew_routes, "_send_crew_email", fake)
+    tools = {x["name"]: x for x in _rpc(client, t, "tools/list").json()["result"]["tools"]}
+    assert tools["send_crew_requests"]["annotations"]["openWorldHint"] is True
+
+    dry = _call(client, t, "send_crew_requests", {"project_id": PROJ_REQ, "crew_id": CREW_C, "dry_run": True})
+    assert dry["saved"] is False and sent == []
+    assert [s["positionId"] for s in dry["wouldRequest"]] == ["r-p1", "r-p2"], "the undated day stays out"
+    assert dry["wouldEmail"]["email"] == "curtis@crew.com" and dry["wouldEmail"]["template"] == "crewRequest"
+    assert "not assigned to them" in _err(client, t, "send_crew_requests",
+                                          {"project_id": PROJ_REQ, "crew_id": CREW_C, "position_ids": ["r-p4"]})
+    assert "no email on file" in _err(client, t, "send_crew_requests", {"project_id": PROJ_OTHER, "crew_id": CREW_B})
+
+    res = _call(client, t, "send_crew_requests", {"project_id": PROJ_REQ, "crew_id": CREW_C})
+    assert res["saved"] is True and res["status"] == "pending" and res["email"]["emailed"] is True
+    assert "token" not in repr(res).lower() and "/crew/" not in repr(res)
+    assert sent == [{"to": "curtis@crew.com", "project": PROJ_REQ, "positionIds": ["r-p1", "r-p2"]}]
+    row = _get(client, f"/api/projects/{PROJ_REQ}")
+    st = {p["id"]: p["status"] for s in row["schedule"] for p in s["positions"]}
+    assert st == {"r-p1": "requested", "r-p2": "requested", "r-p3": "open", "r-p4": "open"}
+    reqs = [r for r in _get(client, "/api/crew-requests") if r["projectId"] == PROJ_REQ]
+    assert len(reqs) == 1 and sorted(reqs[0]["positionIds"]) == ["r-p1", "r-p2"]
+
+    assert "no open position" in _err(client, t, "send_crew_requests", {"project_id": PROJ_REQ, "crew_id": CREW_C})
+    assert len(sent) == 1
+
+
+def test_send_crew_portal_invite_has_the_app_email_it(client, monkeypatch):
+    from backend.routes import crew_portal
+    t = _editor(client)
+    _seed_requests()
+    sent = []
+
+    async def fake(db, sender, contact, kind, url, settings_data, to=None, extra=None):
+        sent.append({"to": contact.email, "kind": kind, "url": url})
+        return {"emailed": True}
+    monkeypatch.setattr(crew_portal, "_send_portal_email", fake)
+    tools = {x["name"]: x for x in _rpc(client, t, "tools/list").json()["result"]["tools"]}
+    assert tools["send_crew_portal_invite"]["annotations"]["openWorldHint"] is True
+
+    dry = _call(client, t, "send_crew_portal_invite", {"crew_id": CREW_C, "dry_run": True})
+    assert dry["saved"] is False and dry["portalStatus"] == "none" and sent == []
+    assert dry["wouldEmail"]["email"] == "curtis@crew.com"
+    assert "no email on file" in _err(client, t, "send_crew_portal_invite", {"crew_id": CREW_B})
+    assert "isn't on the crew roster" in _err(client, t, "send_crew_portal_invite", {"crew_id": CLIENT_PERSON})
+
+    res = _call(client, t, "send_crew_portal_invite", {"crew_id": CREW_C})
+    assert res["saved"] is True and res["portalStatus"] == "invited" and res["email"]["emailed"] is True
+    assert len(sent) == 1 and sent[0]["kind"] == "invite" and sent[0]["to"] == "curtis@crew.com"
+    assert sent[0]["url"].split("/")[-1] not in repr(res), "the sign-up link is never returned"
+    assert "signup" not in repr(res)
+
+    again = _call(client, t, "send_crew_portal_invite", {"crew_id": CREW_C, "dry_run": True})
+    assert again["portalStatus"] == "invited" and "resend" in again["note"]
+
+
+def test_portal_invite_link_handed_back_only_by_the_app(client, monkeypatch):
+    """When the app couldn't email the invite it returns the link for the
+    producer to pass on; the tool still never repeats it."""
+    from backend.routes import crew_portal
+    t = _editor(client)
+    _seed_requests()
+
+    async def fake(db, sender, contact, kind, url, settings_data, to=None, extra=None):
+        return {"emailed": False, "needsReconnect": True}
+    monkeypatch.setattr(crew_portal, "_send_portal_email", fake)
+    res = _call(client, t, "send_crew_portal_invite", {"crew_id": CREW_C})
+    assert res["email"]["emailed"] is False and "Google" in res["email"]["why"]
+    assert "signup" not in repr(res) and "inviteUrl" not in res

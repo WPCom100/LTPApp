@@ -34,12 +34,14 @@ are switched off and changes nothing.
 |---|---|
 | `create_company` | A client or vendor company, with the company form's defaults. Refuses an existing name unless `allow_duplicate`. |
 | `create_contact` | A client contact. Name, email, phone and role required, as in the form. Refuses a likely duplicate unless `allow_duplicate`. |
-| `create_crew` | A crew roster member (active). **No crew portal invitation is sent.** |
+| `create_crew` | A crew roster member (active). **No crew portal invitation is sent** (use `send_crew_portal_invite`). |
 | `create_project` / `update_project` | A job, as the project form saves it. Date changes are refused if scheduled days would fall outside, and quotes priced on the old dates are reported. |
 | `edit_schedule` | Add or move days, add positions, assign or release crew, saved like the Schedule Builder. Crew conflicts stop the save until `confirm_conflicts`. Crew who would normally get a notice are named; nothing is sent or queued. |
 | `book_crew_directly` | Labor's "Book directly": positions confirmed and pay locked, no email. |
-| `confirm_crew` | Labor's Confirm on a request the crew member accepted: positions accepted → confirmed, pay locked, and, like **Confirm & Notify**, the app sends them its standard confirmation email (template `crewConfirmed`, nothing written by Claude). `notify: false` is Confirm Quietly. **The only edit tool that emails anyone.** The dry run names who would get the email and for which shifts. |
+| `confirm_crew` | Labor's Confirm on a request the crew member accepted: positions accepted → confirmed, pay locked, and, like **Confirm & Notify**, the app sends them its standard confirmation email (template `crewConfirmed`, nothing written by Claude). `notify: false` is Confirm Quietly. The dry run names who would get the email and for which shifts. |
 | `withdraw_crew_request` | Withdraws a still-pending request and reopens its positions, without emailing the crew member. |
+| `send_crew_requests` | Labor's **Send Crew Requests** for one crew member on one project: one request covering every open position they hold on the project's dated shifts and flat-rate positions (`position_ids` picks some, open or declined), positions open → requested, and the app **emails** them its standard crew request (template `crewRequest`) with the Accept / Decline link, through `POST /api/crew-requests/send`. Needs an email on file. The request token and link are never returned. |
+| `send_crew_portal_invite` | The crew form's **Send invitation**: `POST /api/crew-portal/accounts/{id}/invite` mints a sign-up link and the app **emails** its standard crew portal invitation to the address on file. A resend retires the earlier link; refused for someone who already has access. The link is never returned. |
 | `create_quote`, `add_quote_items`, `edit_quote_line`, `update_quote` | Draft quotes: header, catalog lines priced as the Add Item picker prices them (client rates, rental dates), line changes, discount. |
 | `add_quote_note` | A note line, such as a client's PO number, at the top of a sent, accepted or converted quote. The screens lock those quotes; this adds the note only, with totals, prices, discount, dates and status unchanged (notes are outside the totals and the QuickBooks tax check), and sends nothing. |
 | `add_schedule_labor` | The Schedule Builder's Send to Quote / Invoice: the saved schedule priced into labor lines on a new or existing draft. |
@@ -71,14 +73,16 @@ saving.
 ### What stays out
 
 Sending quotes or invoices (Gmail and QuickBooks), QuickBooks sales tax and
-sync, crew requests and other crew notices by email (the confirmation that
-`confirm_crew` has the app send is the one exception), crew portal invitations,
-deletes, and cancelling bookings that carry pay. Those stay in the app.
+sync, other crew notices by email (schedule-change notices, resends, password
+resets), deletes, and cancelling bookings that carry pay. Those stay in the
+app. The crew emails the connector can have the app send are the three above:
+`confirm_crew`'s confirmation, `send_crew_requests`' request and
+`send_crew_portal_invite`'s invitation. These three are marked `openWorldHint`.
 
 ## What Claude never sees
 
 - Client share links (`share_token` on quotes and invoices).
-- Crew request links (the request `token`).
+- Crew request links (the request `token`) and crew portal sign-up links.
 - The IP address and device recorded when a crew member answers.
 - QuickBooks and Gmail sign-ins, or any stored OAuth token.
 - What a flat-rate position pays the crew member.

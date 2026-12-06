@@ -18,10 +18,16 @@ Every edit goes through the app's own flow, never around it
 3. Almost nothing is sent. No tool emails a quote or invoice, pushes to
    QuickBooks, deletes anything or cancels a booking that carries pay. A crew
    booking made here is a direct book (`silent`), which by design emails no one.
-   The one exception is confirm_crew, the Labor screen's Confirm on an accepted
-   crew request: like "Confirm & Notify" it has the app send the crew member its
-   own crewConfirmed email through POST /api/crew-requests/notify (same template,
-   composed server-side, no text from here). notify=false is "Confirm Quietly".
+   Three tools have the app email a crew member its own message (same template,
+   composed server-side, no text from here), each as the Labor screen does it:
+   - confirm_crew, Confirm on an accepted crew request: like "Confirm & Notify"
+     the crewConfirmed email through POST /api/crew-requests/notify.
+     notify=false is "Confirm Quietly".
+   - send_crew_requests, Send Crew Requests: POST /api/crew-requests/send, the
+     crewRequest email with the Accept / Decline link.
+   - send_crew_portal_invite, the crew form's Send invitation:
+     POST /api/crew-portal/accounts/{id}/invite.
+   Request tokens and portal sign-up links are never returned.
 
 Gates
 -----
@@ -400,7 +406,7 @@ async def tool_create_crew(args, grant, user):
         return {**_saved(dry), "contactId": record.get("id"), "name": _person(record),
                 "crewStatus": record.get("crewStatus"), "departments": record.get("crewDepartments") or [],
                 "roles": record.get("crewRoles") or [],
-                "note": "No crew portal invitation was sent; invite them from Labor → Crew in the app if they need one."}
+                "note": "No crew portal invitation was sent; send one with send_crew_portal_invite if they need one."}
 
     return await _with_app(user, go)
 
@@ -818,6 +824,144 @@ async def tool_withdraw_crew_request(args, grant, user):
     return await _with_app(user, go)
 
 
+def _email_why(status: dict) -> str | None:
+    """Why the app didn't send an email, from a route's emailStatus."""
+    if status.get("emailed"):
+        return None
+    if status.get("noEmail"):
+        return "no email on file"
+    if status.get("needsReconnect"):
+        return "Google isn't connected in the app's Settings, so the app couldn't send it"
+    if status.get("noSender"):
+        return "no team member with Gmail connected can send it"
+    return status.get("error") or "the app didn't send it"
+
+
+async def tool_send_crew_requests(args, grant, user):
+    """Labor's Send Crew Requests for one crew member on one project
+    (labor.js sendSelected): one request covering every open position the
+    person is assigned to on the project's dated shifts and flat-rate
+    positions, through POST /api/crew-requests/send, which flips them open →
+    requested and has the app email its own crewRequest message with the
+    Accept / Decline link. The link and token are never returned here."""
+    pid = _int(args, "project_id", True)
+    crew_id = _int(args, "crew_id", True)
+    pos_ids = args.get("position_ids")
+    if pos_ids is not None and (not isinstance(pos_ids, list) or not all(isinstance(x, str) for x in pos_ids)):
+        raise WriteError("position_ids must be a list of position ids.")
+    dry = _dry(args)
+
+    async def go(ctx: _Ctx):
+        project = await ctx.app.get(f"/api/projects/{pid}")
+        contacts = await ctx.list("contacts")
+        crew = _by_id(contacts, crew_id, "contact")
+        name = _person(crew)
+        if not crew.get("isCrew"):
+            raise WriteError(f"{name} isn't on the crew roster.")
+        email = (crew.get("email") or "").strip()
+        if not email:
+            raise WriteError(f"{name} has no email on file, so the app can't send a crew request. Add their email, "
+                             "or book them directly with book_crew_directly.")
+        # The send panel collects a person's OPEN positions; a named position
+        # may also be one they declined (the server sends from either).
+        want = set(pos_ids) if pos_ids else None
+        ok_from = ("open", "declined") if want else ("open",)
+        sendable, held = [], {}
+        for s in project.get("schedule") or []:
+            for p in s.get("positions") or []:
+                if p.get("crewId") != crew_id:
+                    continue
+                held[p.get("id")] = p.get("status")
+                if not (s.get("date") or "").strip():
+                    continue
+                if (want is None or p.get("id") in want) and p.get("status") in ok_from:
+                    sendable.append(p.get("id"))
+        for p in project.get("fixedPositions") or []:
+            if p.get("crewId") != crew_id:
+                continue
+            held[p.get("id")] = p.get("status")
+            if (want is None or p.get("id") in want) and p.get("status") in ok_from:
+                sendable.append(p.get("id"))
+        if want:
+            missing = [x for x in pos_ids if x not in sendable]
+            if missing:
+                why = "; ".join(f"{x} ({held[x]})" if x in held else f"{x} (not assigned to them)" for x in missing)
+                raise WriteError(f"These positions can't be sent to {name}: {why}. Only open or declined positions "
+                                 "they're assigned to on a dated shift (or flat-rate) can go in a request.")
+        if not sendable:
+            raise WriteError(f"{name} has no open position on a dated shift of this project to request. "
+                             "Assign them first with edit_schedule.")
+        shifts = await _crew_shift_preview(pid, sendable)
+        to = {"name": name, "email": email, "template": "crewRequest"}
+        if dry:
+            return {**_saved(True), "projectId": pid, "crew": name, "wouldRequest": shifts, "wouldEmail": to,
+                    "note": "Nothing was saved or sent. Sending creates one crew request and the app emails "
+                            f"{name} its Accept / Decline link."}
+        sent = await ctx.app.post("/api/crew-requests/send", {"projectId": pid, "contactId": crew_id,
+                                                              "positionIds": sendable})
+        status = (sent or {}).get("emailStatus") or {}
+        out = {"saved": True, "projectId": pid, "crew": name, "requestId": (sent or {}).get("id"),
+               "status": (sent or {}).get("status"), "requested": shifts,
+               "email": {**to, "emailed": bool(status.get("emailed"))}}
+        why = _email_why(status)
+        if why:
+            out["email"]["why"] = why
+            out["note"] = (f"The request was created and its positions are requested, but the email to {name} "
+                           "wasn't sent. Resend it from Labor → Crew Requests in the app.")
+        else:
+            out["note"] = f"Request sent: the app emailed {name} its crew request with the Accept / Decline link."
+        return out
+
+    return await _with_app(user, go)
+
+
+async def tool_send_crew_portal_invite(args, grant, user):
+    """The crew form's Send invitation (labor.js portalAction "invite"):
+    POST /api/crew-portal/accounts/{id}/invite mints a sign-up link and the app
+    emails its own crew portal invitation to the address on file. A resend
+    retires the earlier link. The link is never returned here: it signs up as
+    that crew member."""
+    crew_id = _int(args, "crew_id", True)
+    dry = _dry(args)
+
+    async def go(ctx: _Ctx):
+        contacts = await ctx.list("contacts")
+        crew = _by_id(contacts, crew_id, "contact")
+        name = _person(crew)
+        if not crew.get("isCrew"):
+            raise WriteError(f"{name} isn't on the crew roster.")
+        if (crew.get("crewStatus") or "active") == "inactive":
+            raise WriteError(f"{name} is inactive. Set them to active in the app before inviting them.")
+        email = (crew.get("email") or "").strip()
+        if not email:
+            raise WriteError(f"{name} has no email on file. Add one before inviting them.")
+        accounts = {a.get("contactId"): a for a in (await ctx.app.get("/api/crew-portal/accounts") or [])}
+        current = (accounts.get(crew_id) or {}).get("status") or "none"
+        if current == "active":
+            raise WriteError(f"{name} already has crew portal access. Send a password reset from Labor → Crew in "
+                             "the app if they can't sign in.")
+        to = {"name": name, "email": email, "template": "crew portal invitation"}
+        if dry:
+            what = {"none": "send a first invitation", "invited": "resend the invitation (the earlier link stops working)",
+                    "disabled": "re-invite them (accepting turns their access back on)"}.get(current, "send an invitation")
+            return {**_saved(True), "crew": name, "portalStatus": current, "wouldEmail": to,
+                    "note": f"Nothing was saved or sent. Sending would {what}."}
+        res = await ctx.app.post(f"/api/crew-portal/accounts/{crew_id}/invite", {}) or {}
+        status = res.get("emailStatus") or {}
+        out = {"saved": True, "crew": name, "portalStatus": res.get("status"),
+               "inviteExpiresAt": res.get("inviteExpiresAt"), "email": {**to, "emailed": bool(status.get("emailed"))}}
+        why = _email_why(status)
+        if why:
+            out["email"]["why"] = why
+            out["note"] = (f"The invitation was created but the email to {name} wasn't sent. Resend it from "
+                           "Labor → Crew in the app, which also shows the link to pass on.")
+        else:
+            out["note"] = f"The app emailed {name} a crew portal invitation to set a password and sign in."
+        return out
+
+    return await _with_app(user, go)
+
+
 # ── Quotes ──────────────────────────────────────────────────────────────────
 
 _DISCOUNTS = ("none", "percent", "amount", "target")
@@ -1226,7 +1370,7 @@ _PROJECT = {
 }
 
 # Edit tools that have the app email someone (crew), flagged openWorldHint.
-EMAILING_TOOLS = frozenset({"confirm_crew"})
+EMAILING_TOOLS = frozenset({"confirm_crew", "send_crew_requests", "send_crew_portal_invite"})
 
 WRITE_TOOLS = {
     "create_company": (tool_create_company, {
@@ -1315,6 +1459,26 @@ WRITE_TOOLS = {
         "title": "Withdraw a crew request",
         "description": "Withdraw a still-pending crew request and reopen its positions. The crew member isn't emailed.",
         "inputSchema": _schema({"request_id": _INT}, ["request_id"]),
+    }),
+    "send_crew_requests": (tool_send_crew_requests, {
+        "title": "Send a crew request",
+        "description": "Send a crew member a crew request for their shifts on a project, the way Labor's Send Crew "
+                       "Requests does: one request covering every open position they're assigned to on the project's "
+                       "dated shifts (and flat-rate positions), the positions go open → requested, and the app EMAILS "
+                       "them its standard crew request (template crewRequest) with an Accept / Decline link. "
+                       "position_ids picks some (open or declined). Needs an email on file. dry_run reports the shifts "
+                       "and who would get the email without saving or sending.",
+        "inputSchema": _schema({"project_id": _INT, "crew_id": _INT,
+                                "position_ids": {"type": "array", "items": {"type": "string"}}},
+                               ["project_id", "crew_id"]),
+    }),
+    "send_crew_portal_invite": (tool_send_crew_portal_invite, {
+        "title": "Send a crew portal invitation",
+        "description": "Invite a crew member to the crew portal, the way the crew form's Send invitation does: the "
+                       "app EMAILS them its standard invitation to set a password and sign in, at the address on "
+                       "file. A resend retires the earlier link. Refused when they already have portal access. "
+                       "dry_run reports their portal status and who would get the email without sending.",
+        "inputSchema": _schema({"crew_id": _INT}, ["crew_id"]),
     }),
     "create_quote": (tool_create_quote, {
         "title": "Create a draft quote",
