@@ -69,10 +69,11 @@ INSTRUCTIONS = (
     "while they are drafts, except that add_quote_note can put a note line (such as a "
     "PO number) at the top of a sent or accepted quote without changing its totals. "
     "Nothing here sends a quote or invoice, pushes to "
-    "QuickBooks, deletes, or cancels a booking. The one tool that emails anyone is "
-    "confirm_crew: like the Labor screen's Confirm & Notify, it has the app send "
-    "the crew member its standard confirmation email (notify false confirms "
-    "quietly). Every edit tool takes "
+    "QuickBooks, deletes, or cancels a booking. Three tools have the app email a "
+    "crew member its own standard message, as the Labor screen does: "
+    "confirm_crew (Confirm & Notify; notify false confirms quietly), "
+    "send_crew_requests (Send Crew Requests, with the Accept / Decline link) and "
+    "send_crew_portal_invite (the crew portal invitation). Every edit tool takes "
     "dry_run to preview the change. Ids for shifts, positions, sections and lines "
     "come from get_crew_schedule, get_quote and get_invoice; catalog and people ids "
     "from search_catalog and find_people."
@@ -712,7 +713,7 @@ _EDIT_ANNOTATIONS = {"readOnlyHint": False, "destructiveHint": False,
 def tools_list() -> list[dict]:
     reads = [{"name": name, **meta, "annotations": {"title": meta["title"], **_READ_ONLY_ANNOTATIONS}}
              for name, (_, meta) in TOOLS.items()]
-    # A tool that reaches someone outside the app (confirm_crew's email) says so.
+    # A tool that reaches someone outside the app (a crew email) says so.
     edits = [{"name": name, **meta, "annotations": {"title": meta["title"], **_EDIT_ANNOTATIONS,
                                                     **({"openWorldHint": True} if name in mcp_writes.EMAILING_TOOLS else {})}}
              for name, (_, meta) in mcp_writes.WRITE_TOOLS.items()]
