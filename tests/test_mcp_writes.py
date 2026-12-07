@@ -433,6 +433,39 @@ def test_edit_schedule_and_direct_booking(client):
     assert pos_id  # the new Show position is still open for later
 
 
+def test_edit_schedule_adds_open_flat_rate_positions(client):
+    t = _editor(client)
+    before = _get(client, f"/api/projects/{PROJ}")
+    dry = _call(client, t, "edit_schedule", {"project_id": PROJ, "dry_run": True, "edits": [
+        {"op": "add_flat_rate", "service_id": SVC_A1}]})
+    assert dry["saved"] is False and dry["changes"]
+    assert (_get(client, f"/api/projects/{PROJ}").get("fixedPositions") or []) == (before.get("fixedPositions") or [])
+
+    res = _call(client, t, "edit_schedule", {"project_id": PROJ, "edits": [
+        {"op": "add_flat_rate", "service_id": SVC_A1},
+        {"op": "add_flat_rate", "service_id": SVC, "count": 2, "fee": 150, "bill": 250, "note": "Whole run"}]})
+    assert res["saved"] is True and res["warnings"] == []
+    ids = [i for tch in res["touched"] for i in tch.get("flatRatePositionIds", [])]
+    assert len(ids) == 3 and all(i.startswith("fpos") for i in ids)
+    assert any(c["cat"] == "Flat-rate Position Added" for c in res["changes"])
+    row = _get(client, f"/api/projects/{PROJ}")
+    new = {p["id"]: p for p in row["fixedPositions"] if p["id"] in ids}
+    assert len(new) == 3
+    a1 = new[ids[0]]
+    assert a1["serviceId"] == SVC_A1 and a1["crewId"] is None and a1["status"] == "open"
+    assert a1["fee"] == 0 and a1["bill"] == 0 and a1["role"]
+    assert new[ids[1]]["fee"] == 150 and new[ids[1]]["bill"] == 250 and new[ids[1]]["note"] == "Whole run"
+    # Nothing else on the project moved, and no crew request was made.
+    assert row["schedule"] == before["schedule"]
+    assert not [r for r in _get(client, "/api/crew-requests")
+                if set(r.get("positionIds") or []) & set(ids)]
+
+    assert "fee" in _err(client, t, "edit_schedule", {"project_id": PROJ, "edits": [
+        {"op": "add_flat_rate", "service_id": SVC, "fee": -5}]})
+    assert "service" in _err(client, t, "edit_schedule", {"project_id": PROJ, "edits": [
+        {"op": "add_flat_rate", "service_id": 999999}]}).lower()
+
+
 # ── Quotes ──────────────────────────────────────────────────────────────────
 
 def test_draft_quote_lines_discount_and_dry_run(client):
