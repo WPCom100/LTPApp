@@ -638,7 +638,17 @@ async def _crew_requests_for(project_id: int) -> list[dict]:
                  "respondedAt": r.responded_at.isoformat() if r.responded_at else None} for r in rows]
 
 
-_EDIT_OPS = ("add_shift", "update_shift", "add_positions", "assign", "release")
+_EDIT_OPS = ("add_shift", "update_shift", "add_positions", "assign", "release", "add_flat_rate")
+
+
+def _amount(args, key) -> float:
+    """A flat-rate fee or bill: dollars, 0 or more, 0 when not given."""
+    v = args.get(key)
+    if v is None or v == "":
+        return 0
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 or v != v:
+        raise WriteError(f"{key} must be an amount in dollars, 0 or more.")
+    return round(float(v), 2)
 
 
 def _schedule_edits(raw) -> list[dict]:
@@ -675,6 +685,10 @@ def _schedule_edits(raw) -> list[dict]:
         elif op == "add_positions":
             out.append({"op": op, "shiftId": _str(e, "shift_id", True), "serviceId": _int(e, "service_id", True),
                         "count": _int(e, "count") or 1})
+        elif op == "add_flat_rate":
+            out.append({"op": op, "serviceId": _int(e, "service_id", True), "count": _int(e, "count") or 1,
+                        "fee": _amount(e, "fee"), "bill": _amount(e, "bill"),
+                        "note": _str(e, "note", max_len=1000) or ""})
         elif op == "assign":
             out.append({"op": op, "shiftId": _str(e, "shift_id", True), "positionId": _str(e, "position_id", True),
                         "crewId": _int(e, "crew_id", True)})
@@ -1474,6 +1488,9 @@ _EDIT = {"type": "object", "properties": {
     "shift_id": {"type": "string"}, "position_id": {"type": "string"},
     "title": {"type": "string"}, "date": _DATE, "end_date": _DATE, "start_time": _TIME, "end_time": _TIME,
     "service_id": _INT, "count": {"type": "integer", "minimum": 1, "maximum": 20}, "crew_id": _INT,
+    "fee": {"type": "number", "minimum": 0, "description": "add_flat_rate: what we pay, in dollars (default 0)."},
+    "bill": {"type": "number", "minimum": 0, "description": "add_flat_rate: what the client pays, in dollars (default 0)."},
+    "note": {"type": "string", "description": "add_flat_rate: the position's note."},
     "positions": {"type": "array", "items": {"type": "object", "properties": {"service_id": _INT, "count": _INT},
                                              "required": ["service_id"]}},
 }, "required": ["op"]}
@@ -1563,8 +1580,10 @@ WRITE_TOOLS = {
         "title": "Edit a project's schedule",
         "description": "Apply schedule edits in order and save them like the Schedule Builder: add_shift (date, times, "
                        "positions by service_id), update_shift (title, date, times), add_positions, assign (crew_id to a "
-                       "position; no request is sent), release (clear a position). Shift and position ids come from "
-                       "get_crew_schedule. Cancelled calls and positions, and days signed off for payroll, are refused; "
+                       "position; no request is sent), release (clear a position), add_flat_rate (open flat-rate "
+                       "positions for the whole project by service_id, like the Schedule Builder's + Flat-rate position, "
+                       "with optional fee, bill and note; nobody is put on them). Shift and position ids come from "
+                       "get_crew_schedule; new ids are in touched. Cancelled calls and positions, and days signed off for payroll, are refused; "
                        "days paid in QuickBooks are refused by the app. Crew conflicts stop the save until confirm_conflicts.",
         "inputSchema": _schema({"project_id": _INT, "edits": {"type": "array", "items": _EDIT},
                                 "confirm_conflicts": {"type": "boolean"}}, ["project_id", "edits"]),
