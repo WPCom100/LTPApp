@@ -429,6 +429,31 @@ def _position_out(pos, lk: _Lookups) -> dict:
             "status": pos.get("status") or "open"}
 
 
+def _flat_pay_out(fp) -> dict:
+    """Money on a flat-rate position, as the Payouts tab reads it
+    (components/domain-payouts.js LTP_payoutRows): the fee and bill as typed,
+    the fee stamped at confirm, the "Mark complete" freeze and adjustments."""
+    def num(x):
+        try:
+            return round(float(x), 2)
+        except (TypeError, ValueError):
+            return None
+    out = {"fee": num(fp.get("fee")) or 0.0, "bill": num(fp.get("bill")) or 0.0}
+    locked = fp.get("pay") if isinstance(fp.get("pay"), dict) else None
+    if locked and num(locked.get("total")) is not None:
+        out["lockedPay"] = num(locked.get("total"))
+    adj = [a for a in (fp.get("adj") or []) if isinstance(a, dict)]
+    adj_total = round(sum(num(a.get("amount")) or 0.0 for a in adj), 2)
+    if adj:
+        out["adjustmentsTotal"] = adj_total
+    work = fp.get("work") if isinstance(fp.get("work"), dict) else None
+    signed = work.get("pay") if work and isinstance(work.get("pay"), dict) else None
+    out["markedComplete"] = bool(signed)
+    if signed and num(signed.get("total")) is not None:
+        out["payable"] = round(num(signed.get("total")) + adj_total, 2)
+    return out
+
+
 async def tool_get_crew_schedule(args):
     start = _parse_date(args.get("start_date"), "start_date") or date.today()
     end = _parse_date(args.get("end_date"), "end_date") or (start + timedelta(days=14))
@@ -477,7 +502,8 @@ async def tool_get_crew_schedule(args):
         if ps and pe and pe >= start and ps <= end:
             for fp in p.fixed_positions or []:
                 if isinstance(fp, dict) and keep(fp):
-                    flat.append({**_position_out(fp, lk), "projectId": p.id, "project": p.name,
+                    flat.append({**_position_out(fp, lk), **_flat_pay_out(fp),
+                                 "projectId": p.id, "project": p.name,
                                  "projectStart": p.start_date, "projectEnd": p.end_date,
                                  "scope": fp.get("note") or None})
     shifts.sort(key=lambda s: (s["date"], s["time"] or "", s["project"] or ""))
@@ -514,7 +540,7 @@ async def tool_list_crew_requests(args):
             for fp in p.fixed_positions or []:
                 if isinstance(fp, dict) and fp.get("id") in wanted:
                     shifts.append({"date": None, "flatRate": True, "role": lk.role(fp),
-                                   "positionStatus": fp.get("status")})
+                                   "positionStatus": fp.get("status"), **_flat_pay_out(fp)})
         crew = lk.person(r.contact_id)
         if not _matches(args.get("search"), crew, p.name if p else None):
             continue
@@ -662,7 +688,9 @@ TOOLS = {
         "title": "Crew schedule",
         "description": "Shifts between two dates (default today plus 14 days, at most 120 days) with each "
                        "position's role, assigned crew and status (open, requested, accepted, declined, "
-                       "confirmed, cancelled), plus flat-rate positions on projects in the range.",
+                       "confirmed, cancelled), plus flat-rate positions on projects in the range with their "
+                       "fee (what we pay), bill (what the client pays), the fee locked at confirm, "
+                       "whether Payouts marked them complete and the payable amount.",
         "inputSchema": _schema({
             "start_date": _DATE, "end_date": _DATE, "project_id": {"type": "integer"},
             "crew_contact_id": {"type": "integer", "description": "Only this crew member's positions."},
