@@ -15,7 +15,7 @@ flow (see [What Claude can edit](#what-claude-can-edit)).
 | `get_quote` | One quote with its sections, line items, totals (as the PDF computes them) and recent activity. |
 | `list_invoices` | Invoices with total, paid, balance, due date and an overdue flag. Filters: unpaid only, overdue only, status, project, search. |
 | `get_invoice` | One invoice with sections, line items, totals and its payments. |
-| `get_crew_schedule` | Shifts and positions in a date range (default today to two weeks out, at most 120 days), with who is booked and each position's status, plus flat-rate positions. Filters: project, crew member, open positions only. |
+| `get_crew_schedule` | Shifts and positions in a date range (default today to two weeks out, at most 120 days), with who is booked and each position's status, plus flat-rate positions with their fee (what we pay), bill, the fee locked at confirm, and whether Payouts marked them complete (with the payable amount). Filters: project, crew member, open positions only. |
 | `list_crew_requests` | Crew requests with the crew member, project, status, comment, and the shifts each covers. Filters: status, project, crew member, search. |
 | `search_catalog` | Services (labor roles and rates), products, fees and rental equipment with their ids. `company_id` adds that client's negotiated service rates. |
 | `find_people` | Companies, client contacts and crew members with their ids. |
@@ -86,7 +86,6 @@ app. The crew emails the connector can have the app send are the three above:
 - Crew request links (the request `token`) and crew portal sign-up links.
 - The IP address and device recorded when a crew member answers.
 - QuickBooks and Gmail sign-ins, or any stored OAuth token.
-- What a flat-rate position pays the crew member.
 
 Each query runs inside a database transaction that is set read-only on Postgres
 and always rolled back. `list_crew_requests` reads the table directly, so it

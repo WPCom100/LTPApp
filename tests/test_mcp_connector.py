@@ -463,7 +463,9 @@ def test_crew_schedule_window_and_filters(client):
     load_in = sch["shifts"][0]
     assert load_in["positions"][0]["role"] == "L1 — Lead Lighting Tech"
     assert load_in["positions"][0]["crew"] == "Julian Crew"
-    assert sch["flatRatePositions"][0]["role"] == "LD" and "fee" not in sch["flatRatePositions"][0]
+    flat = sch["flatRatePositions"][0]
+    assert flat["role"] == "LD" and flat["fee"] == 900 and flat["bill"] == 0
+    assert flat["markedComplete"] is False and "payable" not in flat
     # The far-off project falls outside the default window.
     default = _call(client, t, "get_crew_schedule", {})
     assert all(s["projectId"] != PROJ_FAR for s in default["shifts"])
