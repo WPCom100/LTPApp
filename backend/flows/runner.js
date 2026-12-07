@@ -297,6 +297,7 @@ const OPS = {
   //   { op: "add_positions", shiftId, serviceId, count }
   //   { op: "assign", shiftId, positionId, crewId }
   //   { op: "release", shiftId, positionId }
+  //   { op: "add_flat_rate", serviceId, count, fee, bill, note }
   // Returns { patch, changes, warnings, notices, touched }.
   schedule(w, inp) {
     const project = inp.project, cat = inp.catalogs || {};
@@ -304,6 +305,7 @@ const OPS = {
     const contacts = cat.contacts || [];
     const clean = { schedule: project.schedule || [], fixedPositions: project.fixedPositions || [], scheduleNotes: project.scheduleNotes, scheduleActivity: project.scheduleActivity || [] };
     let schedule = clean.schedule.slice();
+    let fixed = clean.fixedPositions.slice();
     const warnings = [], touched = [];
     // Who declined which shift (the latest ask wins), as the editor reads it.
     const declinedIdx = w.LTP_declinedCrewIndex(inp.crewRequests || [], [project]);
@@ -376,11 +378,26 @@ const OPS = {
           setRow(r.id, (s) => Object.assign({}, s, { positions: s.positions.map((p) => (p.id === pos.id ? Object.assign({}, p, w.LTP_reassignPatch(p, null)) : p)) }));
         }
         touched.push({ shiftId: r.id, positionIds: [pos.id] });
+      } else if (e.op === "add_flat_rate") {
+        // schedule-builder.js FixedPositionsPanel "+ Flat-rate position", with
+        // the role picked (role follows the service, as the role picker sets
+        // it) and the fee / bill / note typed in. Always open, nobody on it:
+        // crew go on through Labor, as they do from the panel.
+        const svc = byId(svcs, e.serviceId, "service");
+        const n = Math.max(1, Math.min(20, Number(e.count) || 1));
+        const ids = [];
+        for (let i = 0; i < n; i++) {
+          const id = w.LTP_genId("fpos");
+          ids.push(id);
+          fixed = fixed.concat([{ id, serviceId: svc.id, role: svc.role, crewId: null, status: "open",
+            fee: Number(e.fee) || 0, bill: Number(e.bill) || 0, fullMargin: false, note: e.note || "" }]);
+        }
+        touched.push({ flatRatePositionIds: ids });
       } else {
         fail("unknown schedule edit " + e.op);
       }
     }
-    const draft = Object.assign({}, clean, { schedule });
+    const draft = Object.assign({}, clean, { schedule, fixedPositions: fixed });
     const rec = w.LTP_scheduleSaveRecord(clean, draft, { contacts, services: svcs });
     // The notices a save in the app parks in the notify tray: crew pulled off
     // a shift, and crew whose held shift moved. Nothing is sent from here.
