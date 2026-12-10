@@ -181,6 +181,10 @@ test("update_shift moves the day and its end date with it", () => {
   const row = res.patch.schedule.find((s) => s.id === "s1" || s.title === "Load In");
   assert.strictEqual(row.date, "2026-12-11"); assert.strictEqual(row.endDate, "2026-12-11");
   assert.ok(res.notices.some((n) => n.crewId === 100), "the booked crew member would get a notice");
+  const moved = res.notices.find((n) => n.crewId === 100 && n.template === "crewScheduleChanged");
+  assert.ok(moved, "the move is a schedule-change notice");
+  assert.deepStrictEqual(moved.changedShifts, [{ shiftId: "s1", date: "2026-12-11", startTime: "08:00", endTime: "16:00",
+    previous: { date: "2026-12-10", startTime: "08:00", endTime: "16:00" } }], "names the shift, new and previous call");
   refuses(() => sched([{ op: "update_shift", shiftId: "s1", patch: { date: "2026-12-30" } }]), /outside the project dates/);
 });
 

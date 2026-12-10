@@ -20,6 +20,10 @@ Covers:
     open → requested, the app's crewRequest email (stubbed); no token returned
   - send_crew_portal_invite: the invite route, the app's invitation email
     (stubbed); the sign-up link is never returned, even when mail fails
+  - send_schedule_change: the notify route with the tray's crewScheduleChanged
+    snapshot (new and previous times, stubbed mail), only shifts the crew
+    member actively holds, the schedule untouched; edit_schedule names the
+    moved shift with its previous call in crewToTell
   - draft quotes: created, lines priced from the catalog, a line changed, the
     discount set; dry_run saves nothing; a sent quote is refused
   - add_quote_note: a note line on a sent quote, totals and status unchanged
@@ -783,3 +787,91 @@ def test_portal_invite_link_handed_back_only_by_the_app(client, monkeypatch):
     res = _call(client, t, "send_crew_portal_invite", {"crew_id": CREW_C})
     assert res["email"]["emailed"] is False and "Google" in res["email"]["why"]
     assert "signup" not in repr(res) and "inviteUrl" not in res
+
+
+# ── Schedule-change notices (the notify tray's crewScheduleChanged) ─────────
+
+PROJ_SC = 17904
+
+
+def _seed_schedule_change():
+    from backend.database import async_session
+    _seed_requests()
+
+    async def seed():
+        async with async_session() as db:
+            if await db.get(models.Project, PROJ_SC):
+                return
+
+            def day(sid, d, start, end, pid, crew, status):
+                return {"id": sid, "title": "Performance", "date": d, "endDate": d, "time": start, "endTime": end,
+                        "positions": [{"id": pid, "role": "L1", "serviceId": SVC, "crewId": crew, "status": status}]}
+            db.add(models.Project(id=PROJ_SC, name="DSN Nutcracker", company_id=CO, category="Labor",
+                                  status="upcoming", start_date=C1, end_date=C2,
+                                  schedule=[day("sc-s1", C1, "14:00", "22:00", "sc-p1", CREW_C, "confirmed"),
+                                            day("sc-s2", C2, "12:30", "21:00", "sc-p2", CREW_C, "requested"),
+                                            day("sc-s3", C2, "12:30", "21:00", "sc-p3", CREW_C, "open"),
+                                            day("sc-s4", C2, "12:30", "21:00", "sc-p4", CREW_B, "confirmed")],
+                                  fixed_positions=[], schedule_activity=[], notes=[], meetings=[]))
+            await db.commit()
+    asyncio.run(seed())
+
+
+def test_send_schedule_change_has_the_app_email_the_notice(client, monkeypatch):
+    from backend.routes import crew as crew_routes
+    t = _editor(client)
+    _seed_schedule_change()
+    sent = []
+
+    async def fake(db, user, contact, project, shifts, template_key, settings_data, project_name=None, token=None):
+        sent.append({"to": contact.email, "template": template_key, "project": project.id if project else None,
+                     "shifts": shifts})
+        return {"emailed": True}
+    monkeypatch.setattr(crew_routes, "_send_crew_notify", fake)
+    tools = {x["name"]: x for x in _rpc(client, t, "tools/list").json()["result"]["tools"]}
+    assert tools["send_schedule_change"]["annotations"]["openWorldHint"] is True
+    assert tools["send_schedule_change"]["annotations"]["readOnlyHint"] is False
+
+    shifts = [{"shift_id": "sc-s1", "previous_start_time": "17:00"}, {"shift_id": "sc-s2"}]
+    dry = _call(client, t, "send_schedule_change", {"project_id": PROJ_SC, "crew_id": CREW_C, "shifts": shifts,
+                                                    "dry_run": True})
+    assert dry["saved"] is False and sent == []
+    mail = dry["wouldEmail"]
+    assert mail["email"] == "curtis@crew.com" and mail["template"] == "crewScheduleChanged"
+    by = {x["shiftId"]: x for x in mail["shifts"]}
+    assert by["sc-s1"]["call"] == "14:00" and by["sc-s1"]["previous"] == {"date": C1, "call": "17:00", "wrap": "22:00"}
+    assert "previous" not in by["sc-s2"] and "sc-s2" in dry["note"]
+
+    assert "holds no requested, accepted or confirmed position" in _err(
+        client, t, "send_schedule_change", {"project_id": PROJ_SC, "crew_id": CREW_C, "shifts": [{"shift_id": "sc-s3"}]})
+    assert "not on this project" in _err(
+        client, t, "send_schedule_change", {"project_id": PROJ_SC, "crew_id": CREW_C, "shifts": [{"shift_id": "nope"}]})
+    assert "no email on file" in _err(
+        client, t, "send_schedule_change", {"project_id": PROJ_SC, "crew_id": CREW_B, "shifts": [{"shift_id": "sc-s4"}]})
+    assert "HH:MM" in _err(client, t, "send_schedule_change",
+                           {"project_id": PROJ_SC, "crew_id": CREW_C,
+                            "shifts": [{"shift_id": "sc-s1", "previous_start_time": "5pm"}]})
+    assert sent == []
+
+    before = _get(client, f"/api/projects/{PROJ_SC}")
+    res = _call(client, t, "send_schedule_change", {"project_id": PROJ_SC, "crew_id": CREW_C, "shifts": shifts})
+    assert res["saved"] is True and res["email"]["emailed"] is True
+    assert len(sent) == 1 and sent[0]["template"] == "crewScheduleChanged" and sent[0]["to"] == "curtis@crew.com"
+    got = {s["date"]: s for s in sent[0]["shifts"]}
+    assert got[C1]["startTime"] == "14:00" and got[C1]["prevStartTime"] == "17:00"
+    assert got[C1]["prevDate"] == C1 and got[C1]["prevEndTime"] == "22:00"
+    assert got[C2]["prevStartTime"] == "" and got[C2]["prevDate"] == ""
+    after = _get(client, f"/api/projects/{PROJ_SC}")
+    assert after["schedule"] == before["schedule"], "a notice changes nothing on the schedule"
+
+
+def test_edit_schedule_names_the_moved_shift_for_the_notice(client):
+    t = _editor(client)
+    _seed_schedule_change()
+    res = _call(client, t, "edit_schedule", {"project_id": PROJ_SC, "dry_run": True, "edits": [
+        {"op": "update_shift", "shift_id": "sc-s2", "start_time": "11:00"}]})
+    notice = next(n for n in res["crewToTell"] if n["template"] == "crewScheduleChanged")
+    assert notice["crewId"] == CREW_C
+    assert notice["changedShifts"] == [{"shiftId": "sc-s2", "date": C2, "startTime": "11:00", "endTime": "21:00",
+                                        "previous": {"date": C2, "startTime": "12:30", "endTime": "21:00"}}]
+    assert "send_schedule_change" in res["crewNote"]
