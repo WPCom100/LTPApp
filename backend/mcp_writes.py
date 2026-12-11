@@ -18,7 +18,7 @@ Every edit goes through the app's own flow, never around it
 3. Almost nothing is sent. No tool emails a quote or invoice, pushes to
    QuickBooks, deletes anything or cancels a booking that carries pay. A crew
    booking made here is a direct book (`silent`), which by design emails no one.
-   Three tools have the app email a crew member its own message (same template,
+   Four tools have the app email a crew member its own message (same template,
    composed server-side, no text from here), each as the Labor screen does it:
    - confirm_crew, Confirm on an accepted crew request: like "Confirm & Notify"
      the crewConfirmed email through POST /api/crew-requests/notify.
@@ -27,6 +27,9 @@ Every edit goes through the app's own flow, never around it
      crewRequest email with the Accept / Decline link.
    - send_crew_portal_invite, the crew form's Send invitation:
      POST /api/crew-portal/accounts/{id}/invite.
+   - send_schedule_change, the notify tray's Notify for a moved shift: the
+     crewScheduleChanged email through POST /api/crew-requests/notify, with
+     the shift snapshot (new times plus the previous ones) the tray sends.
    Request tokens and portal sign-up links are never returned.
 
 Gates
@@ -728,7 +731,9 @@ async def tool_edit_schedule(args, grant, user):
         if notices:
             out["crewToTell"] = notices
             out["crewNote"] = ("In the app this save would queue a notice to these crew. Nothing was sent or "
-                               "queued; tell them, or send it from the Labor screen.")
+                               "queued. A schedule change (changedShifts) can be sent with send_schedule_change, "
+                               "passing each shift's shiftId and previous times; removals are sent from the Labor "
+                               "screen.")
         return out
 
     return await _with_app(user, go)
@@ -1087,6 +1092,137 @@ async def tool_send_crew_portal_invite(args, grant, user):
                            "Labor → Crew in the app, which also shows the link to pass on.")
         else:
             out["note"] = f"The app emailed {name} a crew portal invitation to set a password and sign in."
+        return out
+
+    return await _with_app(user, go)
+
+
+_ACTIVE_CREW = ("requested", "accepted", "confirmed")
+
+
+def _hhmm_or_none(e, key):
+    v = _str(e, key, max_len=5)
+    if v in (None, ""):
+        return None
+    if not (len(v) == 5 and v[2] == ":" and v[:2].isdigit() and v[3:].isdigit() and int(v[:2]) < 24 and int(v[3:]) < 60):
+        raise WriteError("Times are 24-hour HH:MM, like 08:00 or 18:30.")
+    return v
+
+
+def _schedule_change_shifts(raw) -> list[dict]:
+    if not isinstance(raw, list) or not raw:
+        raise WriteError("shifts must be a non-empty list of {shift_id, previous_date, previous_start_time, "
+                         "previous_end_time}.")
+    if len(raw) > 50:
+        raise WriteError("Send 50 shifts or fewer at a time.")
+    out, seen = [], set()
+    for e in raw:
+        if not isinstance(e, dict):
+            raise WriteError("Each shift needs shift_id.")
+        sid = _str(e, "shift_id", True, 200)
+        if sid in seen:
+            raise WriteError(f"Shift {sid} is listed twice.")
+        seen.add(sid)
+        out.append({"shiftId": sid, "prevDate": _date(e, "previous_date"),
+                    "prevStartTime": _hhmm_or_none(e, "previous_start_time"),
+                    "prevEndTime": _hhmm_or_none(e, "previous_end_time")})
+    return out
+
+
+async def tool_send_schedule_change(args, grant, user):
+    """The notify tray's Notify for a schedule change (crew-outbox.js sendAll,
+    the crewScheduleChanged entry LTP_diffChangedShifts parks there after a
+    save that moved a shift): the app emails the crew member its own
+    crewScheduleChanged message through POST /api/crew-requests/notify, with
+    the same shift snapshot the tray sends, the new date and times plus the
+    previous ones, which the email shows as "Updated from". The tray sends
+    nothing else and logs nothing, so neither does this."""
+    pid = _int(args, "project_id", True)
+    crew_id = _int(args, "crew_id", True)
+    wanted = _schedule_change_shifts(args.get("shifts"))
+    dry = _dry(args)
+
+    async def go(ctx: _Ctx):
+        project = await ctx.app.get(f"/api/projects/{pid}")
+        contacts = await ctx.list("contacts")
+        crew = _by_id(contacts, crew_id, "contact")
+        name = _person(crew)
+        if not crew.get("isCrew"):
+            raise WriteError(f"{name} isn't on the crew roster.")
+        email = (crew.get("email") or "").strip()
+        if not email:
+            raise WriteError(f"{name} has no email on file, so the app can't send a schedule change.")
+        rows = {s.get("id"): s for s in project.get("schedule") or []}
+        pos_shift, problems = {}, []
+        for w in wanted:
+            row = rows.get(w["shiftId"])
+            if row is None:
+                problems.append(f"{w['shiftId']} (not on this project)")
+                continue
+            if not (row.get("date") or "").strip():
+                problems.append(f"{w['shiftId']} (no date)")
+                continue
+            mine = [p.get("id") for p in row.get("positions") or []
+                    if p.get("crewId") == crew_id and p.get("status") in _ACTIVE_CREW]
+            if not mine:
+                problems.append(f"{w['shiftId']} ({name} holds no requested, accepted or confirmed position on it)")
+                continue
+            for x in mine:
+                pos_shift[x] = w
+        if problems:
+            raise WriteError(f"Nothing was sent. These shifts can't go in a schedule change for {name}: "
+                             + "; ".join(problems) + ".")
+        from backend.routes.crew import _crew_shifts, _load_project
+        async with async_session() as db:
+            live = await _load_project(db, pid)
+            services = (await db.execute(select(models.Service))).scalars().all()
+            built = _crew_shifts(live, list(pos_shift), {s.id: s for s in services}) if live else []
+        snapshot, preview = [], []
+        for s in built:
+            w = pos_shift.get(s.get("positionId"))
+            if w is None or s.get("flat"):
+                continue
+            given = w["prevDate"] or w["prevStartTime"] or w["prevEndTime"]
+            # A part of the old call that wasn't given is taken as unchanged,
+            # as the tray's snapshot carries every previous field.
+            prev = ({"prevDate": w["prevDate"] or s.get("date") or "",
+                     "prevStartTime": w["prevStartTime"] or s.get("startTime") or "",
+                     "prevEndTime": w["prevEndTime"] or s.get("endTime") or ""} if given else
+                    {"prevDate": "", "prevStartTime": "", "prevEndTime": ""})
+            snapshot.append({"positionId": s.get("positionId"), "roleLabel": s.get("roleLabel") or "Crew",
+                             "department": s.get("department") or "", "status": s.get("status"),
+                             "shiftTitle": s.get("shiftTitle") or "", "date": s.get("date") or "",
+                             "startTime": s.get("startTime") or "", "endTime": s.get("endTime") or "",
+                             "note": s.get("note") or "", **prev})
+            entry = {"shiftId": w["shiftId"], "positionId": s.get("positionId"), "role": s.get("roleLabel"),
+                     "shift": s.get("shiftTitle") or "", "date": s.get("date"), "call": s.get("startTime") or "",
+                     "wrap": s.get("endTime") or ""}
+            if given:
+                entry["previous"] = {"date": prev["prevDate"], "call": prev["prevStartTime"], "wrap": prev["prevEndTime"]}
+            preview.append(entry)
+        if not snapshot:
+            raise WriteError(f"Nothing was sent: none of those shifts has a position of {name}'s to list.")
+        to = {"name": name, "email": email, "template": "crewScheduleChanged"}
+        unchanged = [p["shiftId"] for p in preview if not p.get("previous")]
+        if dry:
+            out = {**_saved(True), "projectId": pid, "crew": name, "wouldEmail": {**to, "shifts": preview},
+                   "note": f"Nothing was sent. Sending has the app email {name} its schedule-change notice."}
+            if unchanged:
+                out["note"] += (" No previous times were given for " + ", ".join(dict.fromkeys(unchanged))
+                                + ", so the email won't show what moved there.")
+            return out
+        res = await ctx.app.post("/api/crew-requests/notify", {"contactId": crew_id, "projectId": pid,
+                                                               "template": "crewScheduleChanged",
+                                                               "shifts": snapshot})
+        status = (res or {}).get("emailStatus") or {}
+        out = {"saved": True, "projectId": pid, "crew": name,
+               "email": {**to, "emailed": bool(status.get("emailed")), "shifts": preview}}
+        why = _email_why(status)
+        if why:
+            out["email"]["why"] = why
+            out["note"] = f"The schedule-change email to {name} wasn't sent."
+        else:
+            out["note"] = f"The app emailed {name} its schedule-change notice."
         return out
 
     return await _with_app(user, go)
@@ -1503,7 +1639,8 @@ _PROJECT = {
 }
 
 # Edit tools that have the app email someone (crew), flagged openWorldHint.
-EMAILING_TOOLS = frozenset({"confirm_crew", "send_crew_requests", "send_crew_portal_invite"})
+EMAILING_TOOLS = frozenset({"confirm_crew", "send_crew_requests", "send_crew_portal_invite",
+                            "send_schedule_change"})
 
 WRITE_TOOLS = {
     "create_company": (tool_create_company, {
@@ -1584,7 +1721,9 @@ WRITE_TOOLS = {
                        "positions for the whole project by service_id, like the Schedule Builder's + Flat-rate position, "
                        "with optional fee, bill and note; nobody is put on them). Shift and position ids come from "
                        "get_crew_schedule; new ids are in touched. Cancelled calls and positions, and days signed off for payroll, are refused; "
-                       "days paid in QuickBooks are refused by the app. Crew conflicts stop the save until confirm_conflicts.",
+                       "days paid in QuickBooks are refused by the app. Crew conflicts stop the save until confirm_conflicts. "
+                       "Nothing is emailed: crew the app would notify are in crewToTell, and a moved shift's notice "
+                       "(changedShifts) can be sent with send_schedule_change.",
         "inputSchema": _schema({"project_id": _INT, "edits": {"type": "array", "items": _EDIT},
                                 "confirm_conflicts": {"type": "boolean"}}, ["project_id", "edits"]),
     }),
@@ -1634,6 +1773,23 @@ WRITE_TOOLS = {
                        "file. A resend retires the earlier link. Refused when they already have portal access. "
                        "dry_run reports their portal status and who would get the email without sending.",
         "inputSchema": _schema({"crew_id": _INT}, ["crew_id"]),
+    }),
+    "send_schedule_change": (tool_send_schedule_change, {
+        "title": "Send crew a schedule change",
+        "description": "Email a crew member the app's standard schedule-change notice (template crewScheduleChanged) "
+                       "for shifts whose date or times moved, the way the notify tray's Notify does after a schedule "
+                       "save: it lists their requested, accepted or confirmed positions on those shifts with the "
+                       "current date and times, and \"Updated from\" the previous ones where given. Pass each shift's "
+                       "shift_id and its previous_date, previous_start_time and previous_end_time (edit_schedule's "
+                       "crewToTell changedShifts carries them; a part left out is taken as unchanged; with none the "
+                       "email lists the shift without what moved). Changes nothing on the schedule. Needs an email on "
+                       "file. dry_run reports who would get the email for which shifts.",
+        "inputSchema": _schema({"project_id": _INT, "crew_id": _INT,
+                                "shifts": {"type": "array", "items": {"type": "object", "properties": {
+                                    "shift_id": {"type": "string"}, "previous_date": _DATE,
+                                    "previous_start_time": _TIME, "previous_end_time": _TIME},
+                                    "required": ["shift_id"]}}},
+                               ["project_id", "crew_id", "shifts"]),
     }),
     "create_quote": (tool_create_quote, {
         "title": "Create a draft quote",

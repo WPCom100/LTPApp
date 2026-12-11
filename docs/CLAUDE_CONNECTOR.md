@@ -37,12 +37,13 @@ are switched off and changes nothing.
 | `create_crew` | A crew roster member (active). **No crew portal invitation is sent** (use `send_crew_portal_invite`). |
 | `update_crew` | The Crew tab's **Edit Crew Member** on an existing crew member: only the fields given change (name, email, phone, title, departments, roles, notes, minimum day rate, active/inactive), with the form's checks (name required, valid email and phone, phone tidied, known departments), saved by `PUT /api/contacts/{id}` with the row's `If-Match`. Sends nothing. Setting someone inactive who still holds requested, accepted or confirmed positions needs `confirm_deactivate`, like the form's **Deactivate Anyway**; their assignments stay. |
 | `create_project` / `update_project` | A job, as the project form saves it. Date changes are refused if scheduled days would fall outside, and quotes priced on the old dates are reported. |
-| `edit_schedule` | Add or move days, add positions, assign or release crew, add open flat-rate positions (`add_flat_rate`: role by `service_id`, optional `fee`, `bill`, `note`, nobody on them, like **+ Flat-rate position**), saved like the Schedule Builder. Crew conflicts stop the save until `confirm_conflicts`. Crew who would normally get a notice are named; nothing is sent or queued. |
+| `edit_schedule` | Add or move days, add positions, assign or release crew, add open flat-rate positions (`add_flat_rate`: role by `service_id`, optional `fee`, `bill`, `note`, nobody on them, like **+ Flat-rate position**), saved like the Schedule Builder. Crew conflicts stop the save until `confirm_conflicts`. Crew who would normally get a notice are named in `crewToTell` (a moved shift's entry lists `changedShifts` with the new and previous date and times); nothing is sent or queued. |
 | `book_crew_directly` | Labor's "Book directly": positions confirmed and pay locked, no email. |
 | `confirm_crew` | Labor's Confirm on a request the crew member accepted: positions accepted → confirmed, pay locked, and, like **Confirm & Notify**, the app sends them its standard confirmation email (template `crewConfirmed`, nothing written by Claude). `notify: false` is Confirm Quietly. The dry run names who would get the email and for which shifts. |
 | `withdraw_crew_request` | Withdraws a still-pending request and reopens its positions, without emailing the crew member. |
 | `send_crew_requests` | Labor's **Send Crew Requests** for one crew member on one project: one request covering every open position they hold on the project's dated shifts and flat-rate positions (`position_ids` picks some, open or declined), positions open → requested, and the app **emails** them its standard crew request (template `crewRequest`) with the Accept / Decline link, through `POST /api/crew-requests/send`. Needs an email on file. The request token and link are never returned. |
 | `send_crew_portal_invite` | The crew form's **Send invitation**: `POST /api/crew-portal/accounts/{id}/invite` mints a sign-up link and the app **emails** its standard crew portal invitation to the address on file. A resend retires the earlier link; refused for someone who already has access. The link is never returned. |
+| `send_schedule_change` | The notify tray's **Notify** for a schedule change: the app **emails** the crew member its standard schedule-change notice (template `crewScheduleChanged`) through `POST /api/crew-requests/notify`, with the snapshot the tray sends: their requested, accepted or confirmed positions on the named shifts at the current date and times, and "Updated from" the previous ones given per shift (`previous_date`, `previous_start_time`, `previous_end_time`; a part left out is taken as unchanged). Changes nothing on the schedule. Needs an email on file. |
 | `create_quote`, `add_quote_items`, `edit_quote_line`, `update_quote` | Draft quotes: header, catalog lines priced as the Add Item picker prices them (client rates, rental dates), line changes, discount. |
 | `add_quote_note` | A note line, such as a client's PO number, at the top of a sent, accepted or converted quote. The screens lock those quotes; this adds the note only, with totals, prices, discount, dates and status unchanged (notes are outside the totals and the QuickBooks tax check), and sends nothing. |
 | `add_schedule_labor` | The Schedule Builder's Send to Quote / Invoice: the saved schedule priced into labor lines on a new or existing draft. |
@@ -74,11 +75,12 @@ saving.
 ### What stays out
 
 Sending quotes or invoices (Gmail and QuickBooks), QuickBooks sales tax and
-sync, other crew notices by email (schedule-change notices, resends, password
+sync, other crew notices by email (removal notices, resends, password
 resets), deletes, and cancelling bookings that carry pay. Those stay in the
-app. The crew emails the connector can have the app send are the three above:
-`confirm_crew`'s confirmation, `send_crew_requests`' request and
-`send_crew_portal_invite`'s invitation. These three are marked `openWorldHint`.
+app. The crew emails the connector can have the app send are the four above:
+`confirm_crew`'s confirmation, `send_crew_requests`' request,
+`send_crew_portal_invite`'s invitation and `send_schedule_change`'s notice.
+These four are marked `openWorldHint`.
 
 ## What Claude never sees
 
