@@ -403,7 +403,25 @@ const OPS = {
     // a shift, and crew whose held shift moved. Nothing is sent from here.
     const removed = w.LTP_diffRemovedCrew(clean.schedule, rec.schedule, contacts, svcs);
     const moved = w.LTP_diffChangedShifts(clean.schedule, rec.schedule, contacts, svcs);
-    const notices = removed.concat(moved).map((g) => ({ crewId: g.crewId, crewName: g.crewName, template: g.template, shifts: (g.shifts || []).length }));
+    // A schedule change also names each moved shift with its new and previous
+    // date and times, which send_schedule_change takes to send the notice.
+    const shiftOf = {};
+    (rec.schedule || []).forEach((s) => (s.positions || []).forEach((p) => { shiftOf[p.id] = s.id; }));
+    const notices = removed.concat(moved).map((g) => {
+      const n = { crewId: g.crewId, crewName: g.crewName, template: g.template, shifts: (g.shifts || []).length };
+      if (g.template === "crewScheduleChanged") {
+        const seen = {};
+        n.changedShifts = [];
+        (g.shifts || []).forEach((s) => {
+          const id = shiftOf[s.positionId];
+          if (!id || seen[id]) return;
+          seen[id] = true;
+          n.changedShifts.push({ shiftId: id, date: s.date || "", startTime: s.startTime || "", endTime: s.endTime || "",
+            previous: { date: s.prevDate || "", startTime: s.prevStartTime || "", endTime: s.prevEndTime || "" } });
+        });
+      }
+      return n;
+    });
     const patch = { schedule: rec.schedule, fixedPositions: rec.fixedPositions, scheduleNotes: rec.scheduleNotes, scheduleActivity: rec.scheduleActivity };
     return { patch, changes: rec.changes, warnings, notices, touched };
   },
