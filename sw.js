@@ -456,7 +456,9 @@
 // there too; the phone and email helpers moved from ui.js to theme.js.
 // quotes-builder.js, schedule-builder.js, invoices.js, labor.js, crm-shell.js,
 // entity-quick-form.js, ui.js, theme.js, domain-flows.js, settings.js.
-var CACHE_VERSION = 'ltp-shell-v129';
+// v130: declined quotes stay out of the quote list unless the Declined filter
+// is picked. quotes-list.js.
+var CACHE_VERSION = 'ltp-shell-v130';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',
