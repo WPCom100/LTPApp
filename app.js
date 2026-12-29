@@ -317,8 +317,12 @@ function LTPSignedInApp(props) {
   useEffect(function() {
     function tick() {
       if (clockRef.current) {
-        var now = new Date();
-        clockRef.current.textContent = now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) + " \u00b7 " + now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+        // Central, like every stamp in the app; labelled only on a device whose
+        // own clock reads differently, where it would otherwise look wrong.
+        var now = new Date(), tz = window.LTP_BUSINESS_TZ;
+        var clock = now.toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+        var here = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+        clockRef.current.textContent = now.toLocaleDateString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" }) + " \u00b7 " + clock + (clock === here ? "" : " Central");
       }
     }
     tick();
@@ -458,7 +462,7 @@ function LTPSignedInApp(props) {
 
   function renderModule() {
     switch (activeModule) {
-      case "dashboard": return h(window.LTPErrorBoundary, { name: "Dashboard" }, h(window.DashboardView, { companies: companies, projects: projects, quotes: quotes, equipment: equipment, invoices: invoices, contacts: contacts, services: services, settings: settings }));
+      case "dashboard": return h(window.LTPErrorBoundary, { name: "Dashboard" }, h(window.DashboardView, { companies: companies, projects: projects, setProjects: setProjects, quotes: quotes, setQuotes: setQuotes, invoices: invoices, contacts: contacts, settings: settings, isAdmin: isAdmin, qbo: qboStatus }));
       case "crm":       return h(window.LTPErrorBoundary, { name: "CRM" }, h(window.CRMView,       { companies: companies, setCompanies: setCompanies, contacts: contacts, setContacts: setContacts, projects: projects, setProjects: setProjects, quotes: quotes, invoices: invoices, route: route, services: services, clientRates: clientRates, setClientRates: setClientRates, equipment: equipment, vendorRates: vendorRates, setVendorRates: setVendorRates, crossRentals: crossRentals, venues: venues }));
       case "projects":  return h(window.LTPErrorBoundary, { name: "Projects" }, h(window.ProjectsView,  { companies: companies, contacts: contacts, setContacts: setContacts, projects: projects, setProjects: setProjects, quotes: quotes, setQuotes: setQuotes, getNextQuoteId: getNextQuoteId, services: services, clientRates: clientRates, invoices: invoices, setInvoices: setInvoices, getNextInvoiceId: getNextInvoiceId, route: route, settings: settings, venues: venues }));
       case "calendar":  return h(window.LTPErrorBoundary, { name: "Calendar" }, h(window.CalendarView,  { projects: projects }));

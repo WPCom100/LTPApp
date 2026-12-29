@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend import models
+from backend.business_time import business_date
 from backend.doc_units import line_detail, qty_label
 
 
@@ -126,7 +127,7 @@ def quote_dict(q: models.Quote) -> dict:
         "qbTaxTotal": q.qb_tax_total,
         "qbTaxSignature": q.qb_tax_signature,
         # `createdDate` not in our model — the generator falls back to created_at
-        "createdDate": q.created_at.isoformat()[:10] if q.created_at else "",
+        "createdDate": business_date(q.created_at),
     }
 
 
@@ -161,7 +162,7 @@ def invoice_dict(inv: models.Invoice) -> dict:
         # QuickBooks-computed sales tax (read-only). Drives the tax line + the
         # tax-inclusive total on the client view and PDF, matching the app.
         "qbTaxTotal": inv.qb_tax_total,
-        "createdDate": inv.created_at.isoformat()[:10] if inv.created_at else "",
+        "createdDate": business_date(inv.created_at),
     }
 
 

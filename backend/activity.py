@@ -14,21 +14,24 @@ import secrets
 
 from sqlalchemy.orm.attributes import flag_modified
 
+from backend.business_time import to_business
+
 
 def append_activity(entity, *, id_prefix, type_, user, message, now,
                     user_id=None, attr="activity", **extra):
     """Append a standardized activity entry to ``entity.<attr>`` and mark the
     JSON column modified. Returns the entry dict; the caller commits/flushes.
 
-    ``now`` is the timestamp source — the caller passes it so UTC-vs-local
-    behavior is preserved per call site (date/time are formatted from it).
+    ``now`` is the moment it happened (UTC); the entry's date and time are
+    written on the business's clock, the one the screens stamp theirs with.
     Extra entry fields (changes, recipients, pdfToken, comment, ip, ...) are
     passed as kwargs and placed after ``message``.
     """
+    local = to_business(now)
     entry = {
         "id": id_prefix + secrets.token_urlsafe(6),
-        "date": now.strftime("%Y-%m-%d"),
-        "time": now.strftime("%H:%M"),
+        "date": local.strftime("%Y-%m-%d"),
+        "time": local.strftime("%H:%M"),
         "type": type_,
         "user": user,
         "userId": user_id,

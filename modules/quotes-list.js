@@ -13,7 +13,7 @@
 
   // Display reference "Q-YEAR-NNN" derived from id + createdDate
   function displayRef(q) {
-    var year = (q.createdDate || "").substring(0, 4) || String(new Date().getFullYear());
+    var year = (q.createdDate || "").substring(0, 4) || window.LTP_todayISO().substring(0, 4);
     return "Q-" + year + "-" + String(q.id).padStart(3, "0");
   }
 
@@ -76,7 +76,9 @@
       // Converted quotes are hidden by default (they've become invoices) — the
       // "Show Converted" toggle brings them back into the list.
       if (!showConverted && qt.status === "converted") return false;
-      if (filter !== "all" && qt.status !== filter) return false;
+      // Declined quotes are dead ends, so "All" leaves them out too. The
+      // Declined chip is the only place they show.
+      if (filter === "all" ? qt.status === "declined" : qt.status !== filter) return false;
       if (q) {
         var hay = (displayRef(qt) + " " + clientLabel(qt) + " " + jobName(qt)).toLowerCase();
         if (hay.indexOf(q) === -1) return false;

@@ -40,7 +40,7 @@ db.commit()
 
 Generic CRUD at `/api/<entity>` (contacts, projects, services, quotes, …),
 camelCase JSON in/out, auth via the cookie. Field values are validated
-(e.g. project `status` ∈ cancelled/completed/in-progress/upcoming).
+(e.g. project `status` ∈ cancelled/completed/ended/in-progress/upcoming).
 
 ## Driving with Playwright
 

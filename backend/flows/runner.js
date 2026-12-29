@@ -141,7 +141,7 @@ const OPS = {
     const doc = Object.assign(w.LTP_newInvoiceDraft(), inp.fields || {});
     if (inp.fields && inp.fields.invoiceDate && !inp.fields.dueDate) {
       // The builder's Net 30 counts from the invoice date.
-      doc.dueDate = (function () { const d = new Date(doc.invoiceDate); d.setDate(d.getDate() + (w.LTP_DEFAULT_TERMS || 30)); return d.toISOString().substring(0, 10); })();
+      doc.dueDate = w.LTP_isoAddDays(doc.invoiceDate, w.LTP_DEFAULT_TERMS || 30);
     }
     return doc;
   },

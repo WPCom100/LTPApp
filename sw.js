@@ -456,7 +456,30 @@
 // there too; the phone and email helpers moved from ui.js to theme.js.
 // quotes-builder.js, schedule-builder.js, invoices.js, labor.js, crm-shell.js,
 // entity-quick-form.js, ui.js, theme.js, domain-flows.js, settings.js.
-var CACHE_VERSION = 'ltp-shell-v129';
+// v130: declined quotes stay out of the quote list unless the Declined filter
+// is picked. quotes-list.js.
+// v131: Projects: the Ended status, Mark Complete / Reopen on the project screen,
+// and a note on the form that statuses move themselves. crm-projects.js,
+// crm-companies.js, domain-util.js, theme.js, data/settings.js.
+// v132: every date and time of day is Central, whatever zone the device is in
+// (LTP_businessTime, LTP_todayISO, LTP_nowTime and LTP_isoAddDays in
+// domain-util.js); due dates and quote expirations no longer slip a day in the
+// evening or across a daylight saving change. domain-util.js, domain-docs.js,
+// domain-flows.js, the screens that stamp or read "today", the crew pages.
+// v133: Calendar rebuilt. A project is one bar across the days it runs (named
+// once per week, not repeated in every day cell) and each scheduled call is a
+// one-line chip; rows grow to fit instead of clipping. Week and List views, a
+// day panel (#/calendar/day/<date>), a per-project filter, and a phone month
+// with the tapped day spelled out under it. calendar-model.js (new),
+// calendar-grid.js, calendar.js, nav-registry.js, index.html.
+// v134: Dashboard rebuilt. Needs attention (crew gaps, overdue and draft
+// invoices, payouts not yet in QuickBooks after a pay period, expired quotes),
+// cash / owed / income / net profit with year-over-year, current and upcoming
+// projects, quotes awaiting a reply and declined (move back to draft or
+// dismiss), and QuickBooks reports: profit & loss by month, income by type,
+// top clients. #/invoices/new?project=<id> starts an invoice for a project.
+// dashboard-model.js (new), dashboard.js, invoices.js, app.js, index.html.
+var CACHE_VERSION = 'ltp-shell-v134';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',

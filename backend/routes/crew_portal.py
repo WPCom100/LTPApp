@@ -70,6 +70,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend import crew_auth, crew_integrity, gmail, livesync, models, payouts
 from backend.auth_deps import require_admin, require_session
+from backend.business_time import business_today
 from backend.database import get_db
 from backend.email_compose import (
     _CTA_ORANGE, _email_brand, _paragraphs_to_html, _render_signature, crew_origin, email_shell,
@@ -875,11 +876,11 @@ async def confirm_email(body: dict, db: AsyncSession = Depends(get_db)):
 # ── Crew: dashboard ─────────────────────────────────────────────────────────
 
 def _parse_today(raw) -> str:
-    """The crew member's local calendar date (the browser sends it — the
-    server's clock may be on another day at 8 pm in Texas). Falls back to UTC."""
+    """The calendar date the portal is showing as today (the browser sends it).
+    Falls back to the business's own."""
     if isinstance(raw, str) and payouts._parse_iso(raw) is not None:
         return raw
-    return _now().date().isoformat()
+    return business_today()
 
 
 def _add_days(iso: str, n: int) -> str:

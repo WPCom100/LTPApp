@@ -50,6 +50,7 @@ function resetHost(overrides) {
     LTP_API_ERRORS: errorsRing,
     LTP_CURRENT_USER: "Dana", LTP_CURRENT_USER_ID: "u7",
     LTP_todayISO: function () { return "2026-08-29"; },
+    LTP_nowTime: function () { return "20:15"; },
   }, overrides || {});
   global.CustomEvent = function (type, init) { this.type = type; this.detail = (init || {}).detail; };
   (0, eval)(fs.readFileSync(path.join(ROOT, "components", "doc-pdf.js"), "utf8"));

@@ -92,12 +92,10 @@
     return eq.rates && eq.rates.threeDay ? eq.rates.threeDay : 0;
   }
 
-  function today() { return new Date().toISOString().split("T")[0]; }
+  function today() { return window.LTP_todayISO(); }
 
   function addDays(dateStr, n) {
-    var d = new Date(dateStr);
-    d.setDate(d.getDate() + n);
-    return d.toISOString().split("T")[0];
+    return window.LTP_isoAddDays(dateStr, n);
   }
 
   // Serial/barcode typeahead: pick one unit from a serialized item's units by

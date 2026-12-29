@@ -42,6 +42,7 @@
     var compProjects = ctx.projects.filter(function(p) { return p.companyId === company.id; });
     var activeP = compProjects.filter(function(p) { return p.status === "in-progress"; }).length;
     var upcomingP = compProjects.filter(function(p) { return p.status === "upcoming"; }).length;
+    var endedP = compProjects.filter(function(p) { return p.status === "ended"; }).length;
     var completedP = compProjects.filter(function(p) { return p.status === "completed"; }).length;
     var last5 = compProjects.slice().sort(function(a, b) { return b.startDate > a.startDate ? 1 : -1; }).slice(0, 5);
     function typeBadges() { var b=[]; if(company.isClient) b.push(h(window.Badge,{key:"cl",status:"client"})); if(company.isVendor) b.push(h(window.Badge,{key:"vn",status:"vendor"})); return b; }
@@ -62,9 +63,10 @@
       ),
       company.notes && h("div", { style: { fontSize: "13px", color: B.textSec, marginBottom: 16, padding: "10px 14px", background: B.raised, borderRadius: "6px", borderLeft: "3px solid " + B.accent } }, company.notes),
       h("h4", { style: { fontSize: "13px", fontWeight: 700, color: B.textSec, margin: "0 0 10px", textTransform: "uppercase", letterSpacing: "0.06em" } }, "Projects"),
-      h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginBottom: 20 } },
+      h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(90px, 1fr))", gap: 12, marginBottom: 20 } },
         h("div", { style: { background: B.raised, borderRadius: "8px", padding: "12px 14px" } }, h("div", { style: { fontSize: "10px", color: B.textMut, textTransform: "uppercase", marginBottom: 4, fontWeight: 600 } }, "Active"), h("div", { style: { fontSize: "20px", fontWeight: 700, color: B.warn } }, activeP)),
         h("div", { style: { background: B.raised, borderRadius: "8px", padding: "12px 14px" } }, h("div", { style: { fontSize: "10px", color: B.textMut, textTransform: "uppercase", marginBottom: 4, fontWeight: 600 } }, "Upcoming"), h("div", { style: { fontSize: "20px", fontWeight: 700, color: B.info } }, upcomingP)),
+        h("div", { style: { background: B.raised, borderRadius: "8px", padding: "12px 14px" } }, h("div", { style: { fontSize: "10px", color: B.textMut, textTransform: "uppercase", marginBottom: 4, fontWeight: 600 } }, "Ended"), h("div", { style: { fontSize: "20px", fontWeight: 700, color: B.accent } }, endedP)),
         h("div", { style: { background: B.raised, borderRadius: "8px", padding: "12px 14px" } }, h("div", { style: { fontSize: "10px", color: B.textMut, textTransform: "uppercase", marginBottom: 4, fontWeight: 600 } }, "Completed"), h("div", { style: { fontSize: "20px", fontWeight: 700, color: B.success } }, completedP))
       ),
       // Sales tax status, at a glance and editable in place — the reason is a

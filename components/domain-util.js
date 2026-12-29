@@ -80,7 +80,7 @@ window.LTP_formatDateShort = function(dateStr, opts) {
   var o = opts || {};
   var f = { month: "short", day: "numeric" };
   if (o.weekday !== false) f.weekday = "short";
-  if (o.year === true || (o.year !== false && d.getFullYear() !== (o.now || new Date()).getFullYear())) f.year = "numeric";
+  if (o.year === true || (o.year !== false && d.getFullYear() !== (o.now || window.LTP_todayDate()).getFullYear())) f.year = "numeric";
   return d.toLocaleDateString("en-US", f);
 };
 // "Sep 10 – Sep 13" (one date when they match or only one is set), for the
@@ -112,12 +112,49 @@ window.LTP_timeAgo = function(iso) {
 // ── Shared Utilities ─────────────────────────────────────────────────────────
 var _idCounter = 0;
 window.LTP_genId = function(prefix) { _idCounter++; return (prefix || "x") + "-" + Date.now() + "-" + _idCounter; };
-// Today's LOCAL calendar date. Every history entry pairs this date with the
-// local clock time (toTimeString), so a UTC date here stamped anything done
-// after 6 PM Central with tomorrow's date beside tonight's time.
-window.LTP_todayISO = function() {
-  var d = new Date();
-  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+// ── The business's clock ─────────────────────────────────────────────────────
+// Every date and time of day the app shows or decides is Central (daylight
+// saving included), whatever zone the device is in: a producer working from a
+// hotel in another zone must stamp the same day the office and the server do.
+// The server twin is backend/business_time.py. Never take a calendar day from
+// toISOString(): that is the UTC day, which is tomorrow after 6 PM Central.
+window.LTP_BUSINESS_TZ = "America/Chicago";
+var _bizFormat = new Intl.DateTimeFormat("en-US", { timeZone: window.LTP_BUSINESS_TZ, hourCycle: "h23",
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+// A moment (Date, epoch ms or ISO timestamp; now when omitted) on that clock:
+// { date: "YYYY-MM-DD", time: "HH:MM", seconds: "SS" }, or null when unreadable.
+window.LTP_businessTime = function(when) {
+  var d = when == null ? new Date() : new Date(when);
+  if (isNaN(d.getTime())) return null;
+  var p = {};
+  _bizFormat.formatToParts(d).forEach(function(x) { p[x.type] = x.value; });
+  return { date: p.year + "-" + p.month + "-" + p.day, time: p.hour + ":" + p.minute, seconds: p.second };
+};
+// Today's date and the time of day, the pair every history entry is stamped with.
+window.LTP_todayISO = function() { return window.LTP_businessTime().date; };
+window.LTP_nowTime = function() { return window.LTP_businessTime().time; };
+// Today as a Date at noon on the device's clock, for calendar grids that read
+// getFullYear / getMonth / getDate / getDay off it. Not the current moment.
+window.LTP_todayDate = function() { return new Date(window.LTP_todayISO() + "T12:00:00"); };
+// A calendar day n days on. Whole-day UTC arithmetic, so no clock or daylight
+// saving change can move the answer. "" for a date it can't read.
+window.LTP_isoAddDays = function(iso, n) {
+  var t = Date.parse(String(iso || "").substring(0, 10) + "T00:00:00Z");
+  if (isNaN(t)) return "";
+  var d = new Date(t);
+  d.setUTCDate(d.getUTCDate() + n);
+  return isNaN(d.getTime()) ? "" : d.toISOString().substring(0, 10);
+};
+
+// The status a project's dates alone imply. The server moves projects along by
+// this rule (backend/project_status.py::date_status); the browser needs it only
+// to say where a reopened project goes back to.
+window.LTP_projectDateStatus = function(project, today) {
+  var t = today || window.LTP_todayISO();
+  var start = (project && project.startDate) || "";
+  var end = (project && project.endDate) || start;
+  if (end && end < t) return "ended";
+  return start && start <= t ? "in-progress" : "upcoming";
 };
 
 // 256-bit URL-safe random token, equivalent to Python's secrets.token_urlsafe(32).

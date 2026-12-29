@@ -8,6 +8,9 @@
     POST /api/qbo/accounts/refresh   → admin re-fetches the Income account list
                                         (cached on the connection row; no
                                         background sync — explicit button only)
+    GET  /api/qbo/dashboard          → admin reads the dashboard's QuickBooks
+                                        figures (P&L by month, cash, bills,
+                                        income by account, sales by customer)
     POST /api/qbo/invoices/{id}/push → admin pushes/updates an invoice in QB
 
 OAuth reuses the Authlib client registered in backend/main.py (app.state.oauth)
@@ -41,8 +44,9 @@ from pydantic import BaseModel
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend import crypto, livesync, models, payouts, qbo_payouts, qbo_sync, quickbooks, webpush
+from backend import crypto, livesync, models, payouts, qbo_payouts, qbo_reports, qbo_sync, quickbooks, webpush
 from backend.auth_deps import require_admin, require_session
+from backend.business_time import business_today
 from backend.database import get_db
 from backend.routes.api import _row_to_dict
 
@@ -255,6 +259,30 @@ async def status(
 
 
 # ── Income accounts: explicit refresh ────────────────────────────────────────
+
+@qbo_router.get("/dashboard")
+async def dashboard_figures(
+    refresh: bool = False,
+    db: AsyncSession = Depends(get_db),
+    _admin: models.User = Depends(require_admin),
+):
+    """Admin-only: the company's books are not for every signed-in user. The
+    QuickBooks figures behind the dashboard, read-only, cached for ten minutes
+    (``?refresh=true`` asks QuickBooks again). A company that is not connected
+    answers 200 with ``connected: false`` so the dashboard can say so instead
+    of failing; see backend/qbo_reports.py for the shape."""
+    client_id, client_secret = qbo_sync.creds()
+    try:
+        conn = await quickbooks.load_connection(db)
+        return await qbo_reports.build_dashboard(
+            conn, db, client_id=client_id, client_secret=client_secret, refresh=refresh)
+    except quickbooks.QboNotConnected:
+        return {"connected": False, "reason": "not_connected"}
+    except quickbooks.QboReconnectRequired:
+        return {"connected": False, "reason": "reconnect"}
+    except quickbooks.QboApiError as e:
+        return JSONResponse(status_code=502, content={"reason": "qbo_error", "error": e.safe_message})
+
 
 @qbo_router.post("/accounts/refresh")
 async def refresh_income_accounts(
@@ -573,6 +601,11 @@ async def _resolve_period(db, period_start, period_end):
         return None, "Invalid pay-period configuration — check the anchor date in Settings."
     if bounds["start"] != period_start or bounds["end"] != period_end:
         return None, "The selected range isn't a pay period — use the This/Last Pay Period presets."
+    return _period_record(anchor, length, offset, bounds), None
+
+
+def _period_record(anchor, length, offset, bounds):
+    """The period dict the planner and the bill writer take, from its bounds."""
     numbering = payouts.pay_period_number_in_year(anchor, length, bounds["index"]) or {}
     return {
         "start": bounds["start"], "end": bounds["end"], "index": bounds["index"],
@@ -580,7 +613,7 @@ async def _resolve_period(db, period_start, period_end):
         "label": payouts.pay_period_label(bounds["start"], bounds["end"]),
         "year": numbering.get("year"), "year2": numbering.get("year2"),
         "number": numbering.get("number"),
-    }, None
+    }
 
 
 _PAYOUT_FAULT_TYPES = ("qbo_payout_failed", "qbo_payout_mismatch")
@@ -635,64 +668,19 @@ def _account_status(account_id, cache):
     return "invalid", None
 
 
-def _period_out(period):
-    return {"start": period["start"], "end": period["end"], "index": period["index"],
-            "payDay": period["pay_day"], "label": period["label"]}
-
-
-@qbo_router.post("/payouts/preview")
-async def payout_preview_route(
-    body: PayoutExportRequest,
-    db: AsyncSession = Depends(get_db),
-    _admin: models.User = Depends(require_admin),
-):
-    """Admin-only, NO side effects. Re-derive the pay period's payouts from the
-    stored schedule snapshots (server truth), and return a per-crew bill preview
-    plus a validation report (global blocks/warnings + per-contact status) so the
-    export can be reviewed before anything is written to QuickBooks."""
-    period, perr = await _resolve_period(db, body.periodStart, body.periodEnd)
-    if period is None:
-        return JSONResponse(status_code=400, content={"reason": "bad_period", "error": perr})
-
-    drafts = await payouts.load_payout_drafts(db, period["start"], period["end"])
-    services = (await db.execute(select(models.Service))).scalars().all()
-    accounts = await qbo_payouts.resolve_payout_accounts(db, services)
-    conn = (await db.execute(select(models.QboConnection).where(models.QboConnection.id == 1))).scalar_one_or_none()
-
-    connected = conn is not None
-    expense_cache = (conn.expense_accounts if conn else None) or []
-    ap_cache = (conn.ap_accounts if conn else None) or []
-
-    blocks, warnings = [], []
-    if not connected:
-        blocks.append("QuickBooks is not connected — connect it in Settings.")
-    else:
-        refresh_exp = quickbooks._aware(conn.refresh_token_expires_at)
-        if refresh_exp is not None and refresh_exp <= datetime.now(timezone.utc):
-            blocks.append("QuickBooks connection expired — reconnect it in Settings.")
-    exp_status, _ = _account_status(accounts["default_expense"], expense_cache)
-    if exp_status == "unset":
-        blocks.append("Set a default payout expense account in Settings.")
-    elif exp_status == "invalid":
-        blocks.append("The default payout expense account isn't a valid QuickBooks expense account — pick another in Settings.")
-    elif exp_status == "unknown":
-        warnings.append("Couldn't verify the default expense account — refresh the account list in Settings.")
-    if accounts["ap"]:
-        ap_status, _ = _account_status(accounts["ap"], ap_cache)
-        if ap_status == "invalid":
-            blocks.append("The configured Accounts-Payable account isn't valid — pick another in Settings.")
-    anchor = await qbo_sync._settings_get(db, "payPeriodAnchor")
-    if anchor and anchor > period["end"]:
-        warnings.append("The pay-period start date is after this period — check the pay-period settings.")
-
+async def _payout_cards(db, period, drafts, accounts, ledger=None):
+    """One card per crew member with payout days in `period`: what would bill,
+    and where its QuickBooks bill stands (`billStatus`). No side effects. Shared
+    by the export preview and the dashboard's "not exported yet" check, so the
+    two can never disagree about what is still waiting. `ledger` lets a caller
+    that walks several periods load the billed-line ledger once."""
     existing_bills = {}
     for pb in (await db.execute(select(models.PayoutBill).where(
             models.PayoutBill.period_start == period["start"],
             models.PayoutBill.period_end == period["end"]))).scalars().all():
         existing_bills[pb.contact_id] = pb
-    ledger = {}
-    for ln in (await db.execute(select(models.PayoutBillLine))).scalars().all():
-        ledger.setdefault(ln.contact_id, {})[(ln.project_id, ln.date)] = ln
+    if ledger is None:
+        ledger = await _payout_ledger(db)
 
     contacts_out = []
     for d in drafts:
@@ -780,6 +768,68 @@ async def payout_preview_route(
             "existingBill": existing_out, "warnings": cwarn,
         })
         contacts_out.append(card)
+    return contacts_out
+
+
+async def _payout_ledger(db):
+    """Every billed payout line, as {contact_id: {(project_id, date): line}}."""
+    ledger = {}
+    for ln in (await db.execute(select(models.PayoutBillLine))).scalars().all():
+        ledger.setdefault(ln.contact_id, {})[(ln.project_id, ln.date)] = ln
+    return ledger
+
+
+def _period_out(period):
+    return {"start": period["start"], "end": period["end"], "index": period["index"],
+            "payDay": period["pay_day"], "label": period["label"]}
+
+
+@qbo_router.post("/payouts/preview")
+async def payout_preview_route(
+    body: PayoutExportRequest,
+    db: AsyncSession = Depends(get_db),
+    _admin: models.User = Depends(require_admin),
+):
+    """Admin-only, NO side effects. Re-derive the pay period's payouts from the
+    stored schedule snapshots (server truth), and return a per-crew bill preview
+    plus a validation report (global blocks/warnings + per-contact status) so the
+    export can be reviewed before anything is written to QuickBooks."""
+    period, perr = await _resolve_period(db, body.periodStart, body.periodEnd)
+    if period is None:
+        return JSONResponse(status_code=400, content={"reason": "bad_period", "error": perr})
+
+    drafts = await payouts.load_payout_drafts(db, period["start"], period["end"])
+    services = (await db.execute(select(models.Service))).scalars().all()
+    accounts = await qbo_payouts.resolve_payout_accounts(db, services)
+    conn = (await db.execute(select(models.QboConnection).where(models.QboConnection.id == 1))).scalar_one_or_none()
+
+    connected = conn is not None
+    expense_cache = (conn.expense_accounts if conn else None) or []
+    ap_cache = (conn.ap_accounts if conn else None) or []
+
+    blocks, warnings = [], []
+    if not connected:
+        blocks.append("QuickBooks is not connected — connect it in Settings.")
+    else:
+        refresh_exp = quickbooks._aware(conn.refresh_token_expires_at)
+        if refresh_exp is not None and refresh_exp <= datetime.now(timezone.utc):
+            blocks.append("QuickBooks connection expired — reconnect it in Settings.")
+    exp_status, _ = _account_status(accounts["default_expense"], expense_cache)
+    if exp_status == "unset":
+        blocks.append("Set a default payout expense account in Settings.")
+    elif exp_status == "invalid":
+        blocks.append("The default payout expense account isn't a valid QuickBooks expense account — pick another in Settings.")
+    elif exp_status == "unknown":
+        warnings.append("Couldn't verify the default expense account — refresh the account list in Settings.")
+    if accounts["ap"]:
+        ap_status, _ = _account_status(accounts["ap"], ap_cache)
+        if ap_status == "invalid":
+            blocks.append("The configured Accounts-Payable account isn't valid — pick another in Settings.")
+    anchor = await qbo_sync._settings_get(db, "payPeriodAnchor")
+    if anchor and anchor > period["end"]:
+        warnings.append("The pay-period start date is after this period — check the pay-period settings.")
+
+    contacts_out = await _payout_cards(db, period, drafts, accounts)
 
     grand = payouts.js_round2(sum(c["total"] for c in contacts_out if not c.get("blocked")))
     return {
@@ -790,6 +840,57 @@ async def payout_preview_route(
         "blocks": blocks, "warnings": warnings,
         "contacts": contacts_out, "grandTotal": grand,
     }
+
+
+# How many ended pay periods the dashboard looks back over for payouts that
+# never reached QuickBooks. Older ones are history the Payouts screen still shows.
+PAYOUT_LOOKBACK_PERIODS = 3
+# A card in one of these states has money that is not in QuickBooks as it stands.
+_PAYOUT_WAITING = ("new", "zero", "needs_update", "error")
+
+
+@qbo_router.get("/payouts/pending")
+async def payouts_pending_route(
+    db: AsyncSession = Depends(get_db),
+    _admin: models.User = Depends(require_admin),
+):
+    """Admin-only, NO side effects, no QuickBooks call. The pay periods that
+    have ENDED (the day after the period end onwards) and still have payouts
+    that are not exported: per period, how many crew and how much is waiting,
+    and how many worked days are not signed off (those cannot be exported yet).
+    Newest period first; a period with nothing waiting is left out."""
+    anchor = await qbo_sync._settings_get(db, "payPeriodAnchor")
+    length = await qbo_sync._settings_get(db, "payPeriodLengthDays") or 14
+    offset = await qbo_sync._settings_get(db, "payPeriodPayDayOffsetDays") or 0
+    today = business_today()
+    current = payouts.pay_period_index(anchor, length, today) if anchor else None
+    if current is None:
+        return {"configured": False, "periods": []}
+
+    projects, contacts_by_id = await payouts.load_projects_and_crew(db)
+    services = (await db.execute(select(models.Service))).scalars().all()
+    accounts = await qbo_payouts.resolve_payout_accounts(db, services)
+    ledger = await _payout_ledger(db)
+
+    out = []
+    for index in range(current - 1, current - 1 - PAYOUT_LOOKBACK_PERIODS, -1):
+        if index < 0:      # before the first pay period ever configured
+            break
+        period = _period_record(anchor, length, offset, payouts.pay_period_for_index(anchor, length, index))
+        drafts = payouts.derive_payout_drafts(projects, contacts_by_id, period["start"], period["end"])
+        cards = await _payout_cards(db, period, drafts, accounts, ledger)
+        waiting = [c for c in cards if not c.get("blocked") and c.get("billStatus") in _PAYOUT_WAITING]
+        unsigned = sum(c.get("pendingCount") or 0 for c in cards)
+        if not waiting and not unsigned:
+            continue
+        out.append({
+            **_period_out(period),
+            "crewCount": len(waiting),
+            "total": payouts.js_round2(sum(c.get("total") or 0 for c in waiting)),
+            "names": [c.get("name") or "" for c in waiting],
+            "unsignedDays": unsigned,
+        })
+    return {"configured": True, "periods": out}
 
 
 @qbo_router.post("/payouts/push")

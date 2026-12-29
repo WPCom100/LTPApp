@@ -10,6 +10,7 @@
 //   list/:id/edit, /:id/scan        → list/:id
 //   quotes/new|:id, invoices/new|:id, projects/:id/schedule (full-screen
 //   editors)                        → the LIST (quotes, invoices, projects)
+//   calendar/day/<iso> (day panel)  → calendar
 //   crew-portal tabs                → crew-portal/overview; its auth screens → crew-portal/login
 //   view/*, crew/<token>            → (none: standalone public pages, never seeded)
 (function() {
@@ -52,6 +53,8 @@
       if (r.action === "edit") return idPath(r);
       return "projects";            // detail modal (any tab) and the full-screen schedule editor
     }
+    // calendar/day/<iso> is the day panel open over the calendar: Back closes it.
+    if (m === "calendar") return (r.sub || r.action || r.id !== null) ? "calendar" : HOME;
     if (m === "invoices") return (r.id !== null || r.action === "new") ? "invoices" : HOME;
     if (m === "quotes" && !r.sub) return (r.id !== null || r.action === "new") ? "quotes" : HOME;
     if (TABS[m]) {

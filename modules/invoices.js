@@ -22,9 +22,7 @@
   var FEE_COLOR = "#B794F6";  // "FEE" line/badge accent (matches the quote builder)
 
   function net30(fromDate) {
-    var d = new Date(fromDate || Date.now());
-    d.setDate(d.getDate() + (window.LTP_DEFAULT_TERMS || 30));
-    return d.toISOString().substring(0, 10);
+    return window.LTP_isoAddDays(fromDate || todayISO(), window.LTP_DEFAULT_TERMS || 30);
   }
 
   // Exact currency (to the cent) — used for QuickBooks-computed sales tax and
@@ -821,14 +819,22 @@
     });
   }
 
-  function InvoiceBuilder({ invoiceId, isNew, invoices, setInvoices, getNextInvoiceId,
+  function InvoiceBuilder({ invoiceId, isNew, seedProjectId, invoices, setInvoices, getNextInvoiceId,
                             companies, setCompanies, contacts, setContacts, projects, quotes, setQuotes,
                             equipment, products, services, clientRates, fees, settings, isAdmin, qbo }) {
     var isMobile = window.LTP_useIsMobile();
 
 
     var initial = useMemo(function() {
-      if (isNew) return emptyInvoice();
+      if (isNew) {
+        // #/invoices/new?project=12 — a new invoice for that project, as the
+        // dashboard's "Create invoice" opens for a job that has ended. The
+        // project is in the URL so a reload starts the same invoice.
+        var blank = emptyInvoice();
+        var seed = seedProjectId == null ? null : projects.find(function(p) { return String(p.id) === String(seedProjectId); });
+        if (!seed) return blank;
+        return Object.assign(blank, window.LTP_linkDocProject(blank, seed.id), seed.companyId ? { companyId: seed.companyId } : {});
+      }
       var inv = invoices.find(function(x) { return x.id === invoiceId; });
       return inv ? cloneInvoice(inv) : emptyInvoice();
     }, [invoiceId, isNew]);
@@ -923,7 +929,7 @@
       var newTotal = applied.paidTotal;
       var invoiceTotal = t.total;
       var newStatus = applied.status;
-      var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+      var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
         type: "paid", user: (window.LTP_CURRENT_USER || "User"), message: "Payment recorded: $" + window.LTP_money(payment.amount) + (newTotal >= invoiceTotal ? " \u2014 Paid in full" : ""),
 
         changes: [
@@ -1067,7 +1073,7 @@
       var newStatus = draft.status;
       if (draft.status === "paid" && newTotal < invoiceTotal) { newStatus = newTotal > 0 ? "partial" : "sent"; }
       else if (draft.status === "partial" && newTotal === 0) { newStatus = "sent"; }
-      var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+      var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
         type: "saved", user: (window.LTP_CURRENT_USER || "User"), message: "Payment removed: $" + (deletedPay ? window.LTP_money(deletedPay.amount) : "?"),
 
         changes: [{ cat: "Payment Removed", detail: "$" + (deletedPay ? window.LTP_money(deletedPay.amount) : "?") + " via " + (deletedPay ? deletedPay.method : "?") }]
@@ -1359,7 +1365,7 @@
         variant: "danger",
         confirmLabel: "Recall to Draft",
         onConfirm: function() {
-          var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+          var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
             type: "status", user: (window.LTP_CURRENT_USER || "User"), message: "Invoice recalled to draft for editing",
 
             changes: [{ cat: "Status", detail: draft.status + " \u2192 draft" }, { cat: "Reason", detail: "Recalled for corrections" }]
@@ -1596,7 +1602,7 @@
       var newId = getNextInvoiceId();
       var today = todayISO(), now = new Date();
       var res = window.LTP_laborDifferenceInvoice(draft, drift, keys, genId, now.toISOString(), {
-        id: newId, shareToken: window.LTP_genShareToken(), today: today, time: now.toTimeString().substring(0, 5),
+        id: newId, shareToken: window.LTP_genShareToken(), today: today, time: window.LTP_nowTime(),
         user: window.LTP_CURRENT_USER || "User", dueDate: net30(today),
         projectName: laborSync.nameOf(pid), sentRef: window.LTP_INVOICE_REF(draft),
         newRef: window.LTP_INVOICE_REF({ id: newId, invoiceDate: today }),
@@ -1902,7 +1908,7 @@
               });
               var newStatus = q.status === "converted" ? "accepted" : q.status;
               if (newStatus !== q.status) details.push({ cat: "Status", detail: q.status + " \u2192 " + newStatus });
-              var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0,5),
+              var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
                 type: "invoiced", user: (window.LTP_CURRENT_USER || "User"), message: "Invoiced quantities reduced from " + refDisplay,
                 changes: details };
               return Object.assign({}, q, { sections: updatedSections, status: newStatus, activity: (q.activity || []).concat([actEntry]) });
@@ -2028,7 +2034,7 @@
                   actChanges.push({ cat: "Invoiced Qty Reduced", detail: (itemName || "Item") + ": -" + reductions[srcId] });
                 });
                 if (newStatus !== q.status) actChanges.push({ cat: "Status", detail: q.status + " → " + newStatus });
-                var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0,5),
+                var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
                   type: "invoiced", user: (window.LTP_CURRENT_USER || "User"), message: "Invoice " + refDisplay + " deleted — invoiced quantities reduced",
                   changes: actChanges.length > 0 ? actChanges : null };
                 return Object.assign({}, q, {
@@ -2281,10 +2287,10 @@
                       h("div", { style: { display: "flex", gap: 4, marginTop: 4, flexWrap: "wrap" } },
                         [
                           { label: "Today", fn: function() { return draft.invoiceDate || draft.createdDate || todayISO(); } },
-                          { label: "Net 15", fn: function() { var d = new Date(draft.invoiceDate || draft.createdDate || Date.now()); d.setDate(d.getDate() + 15); return d.toISOString().substring(0, 10); } },
-                          { label: "Net 20", fn: function() { var d = new Date(draft.invoiceDate || draft.createdDate || Date.now()); d.setDate(d.getDate() + 20); return d.toISOString().substring(0, 10); } },
+                          { label: "Net 15", fn: function() { return window.LTP_isoAddDays(draft.invoiceDate || draft.createdDate || todayISO(), 15); } },
+                          { label: "Net 20", fn: function() { return window.LTP_isoAddDays(draft.invoiceDate || draft.createdDate || todayISO(), 20); } },
                           { label: "Net 30", fn: function() { return net30(draft.invoiceDate || draft.createdDate); } },
-                          { label: "Net 60", fn: function() { var d = new Date(draft.invoiceDate || draft.createdDate || Date.now()); d.setDate(d.getDate() + 60); return d.toISOString().substring(0, 10); } },
+                          { label: "Net 60", fn: function() { return window.LTP_isoAddDays(draft.invoiceDate || draft.createdDate || todayISO(), 60); } },
                         ].map(function(opt) {
                           return h("button", { key: opt.label, onClick: function() { patchDraft({ dueDate: opt.fn() }); },
                             style: { background: "transparent", border: "1px solid " + B.border, borderRadius: "4px", padding: "2px 6px", color: B.accent, fontSize: "9px", fontWeight: 600, cursor: "pointer" } }, opt.label);
@@ -2413,7 +2419,7 @@
               h("h4", { style: { fontSize: "11px", fontWeight: 700, color: B.textMut, textTransform: "uppercase", letterSpacing: "0.12em", margin: 0 } }, "QuickBooks"),
               qbPill && h("span", { style: { fontSize: "10px", fontWeight: 700, color: qbPill.color, background: qbPill.color + "18", border: "1px solid " + qbPill.color + "44", padding: "3px 8px", borderRadius: "5px", whiteSpace: "nowrap" } }, qbPill.label)),
             draft.qbSyncedAt && h("div", { style: { fontSize: "10px", color: B.textMut, marginBottom: (draft.qbSyncStatus === "error" ? 6 : 10) } },
-              "Last synced " + (function() { try { return new Date(draft.qbSyncedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return draft.qbSyncedAt; } })()),
+              "Last synced " + (function() { try { return new Date(draft.qbSyncedAt).toLocaleString("en-US", { timeZone: window.LTP_BUSINESS_TZ, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return draft.qbSyncedAt; } })()),
             draft.qbSyncStatus === "error" && draft.qbLastError && h("div", { style: { fontSize: "10px", color: B.danger, marginBottom: 10, lineHeight: 1.4, wordBreak: "break-word" } }, draft.qbLastError),
             h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
               isAdmin && (qbOutOfSync || draft.qbSyncStatus === "error") && h("button", { onClick: sendToQuickBooks, disabled: qboSyncing,
@@ -2686,6 +2692,7 @@
     if (isBuilder) {
       return h(InvoiceBuilder, {
         invoiceId: route.id, isNew: !route.id && route.action === "new",
+        seedProjectId: (route.query && route.query.project) || null,
         invoices: props.invoices, setInvoices: props.setInvoices, getNextInvoiceId: props.getNextInvoiceId,
         companies: props.companies, setCompanies: props.setCompanies,
         contacts: props.contacts, setContacts: props.setContacts, projects: props.projects,

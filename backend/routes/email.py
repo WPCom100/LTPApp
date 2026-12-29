@@ -83,8 +83,9 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend import gmail, livesync, models
+from backend import gmail, livesync, models, project_status
 from backend.activity import append_activity
+from backend.business_time import business_date
 from backend.routes.api import _row_to_dict
 from backend.email_compose import (
     _build_view_url, _email_brand, _render_signature, email_shell,
@@ -215,10 +216,11 @@ def _mark_sent(entity, entity_type: str, to: list[str], cc: list[str], now: date
     client has already been told. The recipients are remembered on the row so
     the next send is pre-addressed.
 
-    Dates are UTC calendar days, matching the app's LTP_todayISO. Returns the
+    Dates are the business's calendar days (Central), matching the app's
+    LTP_todayISO. Returns the
     fields that changed (camelCase) for the response and the tests."""
     changed: dict = {}
-    today = now.strftime("%Y-%m-%d")
+    today = business_date(now)
     if (entity.status or "draft") == "draft":
         entity.status = "sent"
         entity.sent_date = today
@@ -428,6 +430,15 @@ async def send_email(
     # The activity stamp and the receipt columns are both on a synced row, so
     # every other window needs to know. get_db publishes only what was marked.
     livesync.mark_dirty(db, "invoices" if body.entityType == "invoice" else "quotes")
+    # Sending the last draft invoice is what makes a job 100% billed.
+    # Best-effort: the email is already out, so nothing here may undo its record
+    # (the periodic sweep settles whatever this misses).
+    if marked:
+        try:
+            if await project_status.settle(db, doc_project_ids(entity)):
+                livesync.mark_dirty(db, "projects")
+        except Exception as e:  # noqa: BLE001
+            print(f"[LTP] project-status after send failed: {e}", flush=True)
 
     await db.refresh(entity)
     return {

@@ -35,6 +35,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.utils import ImageReader
 
+from backend.business_time import business_today
 from backend.doc_units import line_detail, qty_label
 
 
@@ -302,7 +303,7 @@ def _doc_ref(kind, entity):
     else:
         prefix = "Q"
         date_field = entity.get("createdDate") or entity.get("sentDate") or ""
-    year = date_field[:4] if (isinstance(date_field, str) and len(date_field) >= 4) else str(datetime.now().year)
+    year = date_field[:4] if (isinstance(date_field, str) and len(date_field) >= 4) else business_today()[:4]
     eid = entity.get("id") or 0
     return f"{prefix}-{year}-{eid:03d}"
 
@@ -603,11 +604,25 @@ class _DocPDF:
         ref_prefix = "Quote " if self.kind == "quote" else "Invoice "
         ref = ref_prefix + _doc_ref(self.kind, self.entity)
 
-        c.setFont(FONTS["heading"], 22)
-        c.setFillColor(INK)
-        c.drawString(self.M, self.y, display.upper())
+        # The name wraps in the space left of the ref, so a long one neither
+        # prints over the ref nor runs off the page. One that would still take
+        # more than two lines steps down a size rather than crowding the page.
+        font = FONTS["heading"]
+        c.setFont(font, 22)
         c.setFillColor(LUMIN_ORANGE)
         c.drawRightString(self.W - self.M, self.y, ref)
+        name_w = self.content_w - _sw(ref, font, 22) - 18
+        name, size = display.strip().upper(), 22
+        lines = _wrap_plain(name, font, size, name_w)
+        if len(lines) > 2:
+            size = 16
+            lines = _wrap_plain(name, font, size, name_w)
+        c.setFont(font, size)
+        c.setFillColor(INK)
+        for i, line in enumerate(lines):
+            if i:
+                self.y -= size + 1
+            c.drawString(self.M, self.y, line)
         self.y -= 18
 
         # "Includes" line — a document can bill work for several projects (a

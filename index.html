@@ -62,9 +62,42 @@
        the safe-area height and leave a dead gap below the shell. 100vh/100dvh
        remain as pre-JS fallbacks (cascade: last valid declaration wins). */
     #root { height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); }
-    /* Calendar grid is a fixed-height, viewport-anchored container (chrome above
-       it is ~134px). Same iOS dvh rationale as #root; vh first as a fallback. */
-    .ltp-calendar-grid { height: calc(100vh - 134px); height: calc(100dvh - 134px); height: calc(var(--app-h, 100dvh) - 134px); }
+    /* Calendar (modules/calendar-grid.js). On a desktop the screen is exactly
+       the content area tall — the shell's 52px top bar plus #ltp-content's
+       22px padding above and below — so the toolbar stays put and the grid
+       scrolls inside its own panel. Same iOS dvh rationale as #root; vh first
+       as a fallback. A phone lays the calendar out in normal flow instead.
+       The rest are the hover states an inline style cannot express. */
+    .ltp-cg { height: calc(100vh - 96px); height: calc(100dvh - 96px); height: calc(var(--app-h, 100dvh) - 96px); }
+    .ltp-cg-btn { transition: border-color .12s ease, color .12s ease, background .12s ease; }
+    .ltp-cg-btn:hover { border-color: #445866 !important; color: #EDF3F2 !important; }
+    .ltp-cg-seg:not([aria-pressed="true"]):hover { color: #EDF3F2 !important; }
+    .ltp-cg-link:hover { color: #EDF3F2 !important; text-decoration: underline; }
+    .ltp-cg-bar { transition: filter .12s ease; }
+    .ltp-cg-bar:hover { filter: brightness(1.28); }
+    .ltp-cg-chip:hover, .ltp-cg-row:hover { background: rgba(237,243,242,0.07) !important; }
+    .ltp-cg-card { transition: background .12s ease; }
+    .ltp-cg-card:hover { background: #293945 !important; }
+    .ltp-cg-cell:hover .ltp-cg-num { box-shadow: inset 0 0 0 1px #445866; }
+    .ltp-cg-cell:hover .ltp-cg-num, .ltp-cg-dayhead:hover { color: #EDF3F2; }
+    .ltp-cg-dayhead:hover { background: rgba(237,243,242,0.05) !important; }
+    .ltp-cg-more:hover { color: #EDF3F2 !important; }
+    .ltp-cg-bar:focus-visible, .ltp-cg-chip:focus-visible, .ltp-cg-card:focus-visible, .ltp-cg-row:focus-visible,
+    .ltp-cg-btn:focus-visible, .ltp-cg-seg:focus-visible, .ltp-cg-dayhead:focus-visible { outline: 2px solid #EF5822; outline-offset: 1px; }
+    /* Dashboard (modules/dashboard.js): the hover, focus and motion an inline
+       style cannot express, and the visually-hidden text screen readers get. */
+    .ltp-dash-btn { transition: border-color .12s ease, background .12s ease, filter .12s ease; }
+    .ltp-dash-quiet:not(:disabled):hover { background: #22303A !important; }
+    .ltp-dash-primary:not(:disabled):hover { filter: brightness(1.08); }
+    .ltp-dash-seg:hover { background: #22303A !important; }
+    .ltp-dash-link:hover { text-decoration: underline !important; }
+    .ltp-dash-row { transition: background .12s ease; }
+    .ltp-dash-btn:focus-visible, .ltp-dash-link:focus-visible, .ltp-dash-row:focus-visible { outline: 2px solid #FF8A50; outline-offset: 2px; }
+    .ltp-dash-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+    @keyframes ltp-dash-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+    .ltp-dash-spin { animation: ltp-dash-spin .9s linear infinite; }
+    @media (prefers-reduced-motion: reduce) { .ltp-dash-spin { animation: none; } .ltp-dash-btn, .ltp-dash-row { transition: none; } }
+    @media (hover: none) { .ltp-dash-btn:not(:disabled):active, .ltp-dash-row:active { filter: brightness(1.12); } }
     /* Email Send-modal editor: give every top-level paragraph the SAME spacing
        the sent mail uses (components/domain-email.js PARA_STYLE =
        margin:0;line-height:1) —
@@ -432,6 +465,9 @@
   <script src="components/crew-outbox.js"></script>
 
   <!-- 6a. CRM sub-modules (leaves first, shell last) -->
+  <!-- Calendar: the pure date/lane model first (also driven by
+       tests/test_calendar_model.js), then the views that draw it. -->
+  <script src="components/calendar-model.js"></script>
   <script src="modules/calendar-grid.js"></script>
   <script src="modules/crm-notes.js"></script>
   <script src="modules/crm-meetings.js"></script>
@@ -441,6 +477,7 @@
   <script src="modules/crm-shell.js"></script>
 
   <!-- 6b. Dashboard -->
+  <script src="components/dashboard-model.js"></script>
   <script src="modules/dashboard.js"></script>
 
   <!-- 6c. Rentals sub-modules (utils first, shell last) -->

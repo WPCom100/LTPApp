@@ -78,7 +78,7 @@
         return {
           id: "pdf-" + Date.now(),
           date: window.LTP_todayISO(),
-          time: new Date().toTimeString().substring(0, 5),
+          time: window.LTP_nowTime(),
           type: "pdf_generated",
           user: (window.LTP_CURRENT_USER || "User"),
           userId: window.LTP_CURRENT_USER_ID || null,

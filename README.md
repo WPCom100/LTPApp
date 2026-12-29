@@ -135,6 +135,8 @@ shell exports.
 | `LTP_TRUST_PROXY_HOPS` | Optional | `1` | Number of trusted reverse-proxy hops sitting between the client and the app. `1` is correct for Railway with no CDN. Bump to `2` if you front Railway with Cloudflare/Fastly, `3` for two CDNs, etc. Set to `0` for purely-local dev with no proxy. **Misconfiguring higher than actual hops enables IP spoofing** — match it to your real topology. |
 | `LTP_MAX_PAYLOAD_BYTES` | Optional | `10485760` | Max request body size; rejects with 413 above this. |
 | `LTP_SESSION_SWEEP_INTERVAL_SECONDS` | Optional | `3600` | How often the background sweeper deletes expired session rows. |
+| `LTP_BUSINESS_TZ` | Optional | `America/Chicago` | The business's time zone on the server: what "today" is and how dates and times are written (`backend/business_time.py`). The screens are always Central (`LTP_BUSINESS_TZ` in `components/domain-util.js`); change both together. |
+| `LTP_PROJECT_STATUS_INTERVAL_SECONDS` | Optional | `600` | How often project statuses are checked against the calendar. See [Project statuses](#project-statuses-that-move-themselves). |
 | `QBO_CLIENT_ID` / `QBO_CLIENT_SECRET` | **Required for QuickBooks** | — | OAuth app credentials from the [Intuit Developer](https://developer.intuit.com) portal → your app → Keys & credentials. Reuses `LTP_TOKEN_ENCRYPTION_KEY` to encrypt the stored QuickBooks tokens at rest. |
 | `QBO_REDIRECT_URI` | **Required for QuickBooks** | — | The full `https://yourdomain/api/qbo/callback` URL. Must match a redirect URI registered on the Intuit app (add both sandbox and production variants). |
 | `QBO_ENVIRONMENT` | Optional | `sandbox` | `sandbox` or `production` — selects the QuickBooks API host. Start in `sandbox`; switch to `production` (and reconnect) when ready to go live. |
@@ -580,6 +582,32 @@ The helpers are pure and tested (`components/domain-docs.js`:
 `LTP_staleRentalSections`, `LTP_stampRentalWindows`, `LTP_rentalDriftNotice`;
 `tests/test_rental_drift.js`, `tests/test_quote_priced_window_migration.py`).
 
+## Project statuses that move themselves
+
+`backend/project_status.py` moves a client project along; nobody has to:
+
+| From | To | When |
+|---|---|---|
+| Upcoming | In Progress | its start date arrives |
+| In Progress | Ended | the day after its end date |
+| Ended | Completed | it is 100% billed |
+
+- **100% billed** means invoiced and sent, not paid: at least one issued
+  invoice (or a converted quote), no draft invoice with lines for the job, no
+  quote still waiting on the client, and every line of its accepted quotes
+  invoiced in full. On a shared document only the job's own sections count.
+- A job billed before it happens stays Upcoming / In Progress until it is over.
+- Moves only go forward, except that changing a project's dates re-derives a
+  status that came from the old dates.
+- **Mark Complete** on the project screen completes a job by hand, whatever its
+  dates or billing. **Reopen** puts it back where its dates say, and it is then
+  not completed automatically again (`projects.completion_hold`).
+- Cancelled projects and manual shifts (`internal`) are left alone.
+
+The rules run with every project, quote and invoice save, when a document is
+emailed, and every 10 minutes (`LTP_PROJECT_STATUS_INTERVAL_SECONDS`). "Today"
+is the business day in `LTP_BUSINESS_TZ` (default `America/Chicago`).
+
 ## Marking a quote converted by hand
 
 A quote normally becomes **converted** on its own: *Send to Invoice* flips it
@@ -881,6 +909,15 @@ than shrunk from the desktop ledger. Desktop is untouched.
 Short dates come from `window.LTP_formatDateShort` / `LTP_formatDateRangeShort`
 (`components/domain-util.js`), which build from the ISO parts so a bare
 `YYYY-MM-DD` stays the calendar day it names in every timezone.
+
+**Everything runs on Central time**, daylight saving included, whatever zone the
+device or the server is in. In the browser, take today from `window.LTP_todayISO()`,
+the time of day from `LTP_nowTime()`, a stored timestamp through
+`LTP_businessTime(iso)`, and count days with `LTP_isoAddDays`
+(`components/domain-util.js`). On the server, use `backend/business_time.py`. Never
+take a calendar day from `toISOString()`, `date.today()` or `datetime.now()`: the
+UTC day is tomorrow from 6 PM Central (7 PM in summer). The database keeps exact
+moments in UTC.
 
 ### The phone kit (`components/ui.js`)
 

@@ -71,6 +71,7 @@ All staff routes sit behind the auth gate (`app.js:66-71`).
 | `#/quotes/client-rates` | `QuotesClientRates` tab | quotes (sibling tab) | yes |
 | `#/invoices` | invoice list (`invoices.js:2582`) | dashboard | yes |
 | `#/invoices/new` | `InvoiceBuilder` **full screen** (`invoices.js:2587`) | invoices | yes |
+| `#/invoices/new?project=:id` | the same builder, started for that project and its company (the dashboard's Create invoice on an ended project) | invoices | yes |
 | `#/invoices/:id` | `InvoiceBuilder` full screen | invoices | yes |
 | `#/labor` | `LaborView` Assignments tab (`labor.js:3913`) | dashboard | yes |
 | `#/labor/(assignments\|requests\|roster\|calendar\|schedule\|payouts)` | `LaborView` tab; everything inside a tab (crew detail, payout detail, request detail) is **local state, not URL** (`labor.js:536`, `:1244`, `:2658`; 16 `LTPModal` uses) | labor (sibling tab) | yes |
