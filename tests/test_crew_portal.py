@@ -473,7 +473,9 @@ def test_dashboard_is_scoped_to_the_signed_in_crew_member():
     blob = json.dumps(d)
     assert b_req["token"] not in blob
     assert "Blake" not in blob and "blake@crew.com" not in blob
-    assert "999" not in blob                      # B's pay never appears
+    # B's pay never appears. Matched as a whole number: a bare "999" also turns
+    # up by chance inside timestamps (07:19:12.799945) and random tokens.
+    assert not re.search(r"(?<![\w.-])999(?![\w-])", blob)
 
     # Upcoming: A's confirmed Load In, A's requested Show, and the flat-rate
     # position — never B's slot on the same shift.
