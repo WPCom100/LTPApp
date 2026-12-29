@@ -289,6 +289,9 @@ def test_build_dashboard_asks_for_this_year_and_the_same_days_of_earlier_years()
     # 2025 and 2024 have figures; 2023 is blank, so it is left out.
     assert [(y["year"], y["asOf"]) for y in out["priorYears"]] == [(2025, "2025-12-29"), (2024, "2024-12-29")]
     assert out["priorYears"][0]["months"][-1]["net"] == 33380.0
+    # Last year also comes whole, for the year view; older years do not.
+    assert out["priorYears"][0]["fullMonths"][-1]["net"] == 33380.0
+    assert "fullMonths" not in out["priorYears"][1]
     assert out["incomeByType"][0] == {"name": "Production", "amount": 110000.0}
     assert out["topClients"][0]["name"] == "ImmersiveLX"
     assert out["cash"]["total"] == 142238.18 and out["bills"]["pastDueTotal"] == 2998.34
@@ -299,12 +302,26 @@ def test_build_dashboard_asks_for_this_year_and_the_same_days_of_earlier_years()
     assert reports[1] == ("reports/ProfitAndLoss",
                           {"start_date": "2025-01-01", "end_date": "2025-12-29", "summarize_column_by": "Month"})
     assert reports[2] == ("reports/ProfitAndLoss",
-                          {"start_date": "2024-01-01", "end_date": "2024-12-29", "summarize_column_by": "Month"})
+                          {"start_date": "2025-01-01", "end_date": "2025-12-31", "summarize_column_by": "Month"})
     assert reports[3] == ("reports/ProfitAndLoss",
+                          {"start_date": "2024-01-01", "end_date": "2024-12-29", "summarize_column_by": "Month"})
+    assert reports[4] == ("reports/ProfitAndLoss",
                           {"start_date": "2023-01-01", "end_date": "2023-12-29", "summarize_column_by": "Month"})
-    assert reports[4] == ("reports/CustomerSales", {"start_date": "2026-01-01", "end_date": "2026-12-29"})
+    assert reports[5] == ("reports/CustomerSales", {"start_date": "2026-01-01", "end_date": "2026-12-29"})
     # Read-only: nothing but GETs of reports and queries.
     assert {r for r, _ in fake.calls} == {"reports/ProfitAndLoss", "reports/CustomerSales", "query"}
+
+
+def test_on_december_31_last_year_whole_is_the_same_report():
+    fake = _FakeQbo()
+
+    async def go():
+        return await qbo_reports.build_dashboard(_CONN, None, client_id="i", client_secret="s", today="2026-12-31")
+
+    out = _with_fake(fake, go)
+    assert out["priorYears"][0]["fullMonths"] == out["priorYears"][0]["months"]
+    ends = [p["end_date"] for r, p in fake.calls if r == "reports/ProfitAndLoss"]
+    assert ends == ["2026-12-31", "2025-12-31", "2024-12-31", "2023-12-31"]
 
 
 def test_build_dashboard_is_cached_until_refresh():

@@ -267,7 +267,7 @@ const QBO = {
     m("2026-10", 35098, 38107, 15250, -22662), m("2026-11", 90399, 17357, 13618, 59212), m("2026-12", 90737, 41754, 13058, 33380)],
   priorYears: [
     { year: 2024, asOf: "2024-12-28", months: [m("2024-06", 1000, 0, 0, 1000), m("2024-12", 60966, 100, 100, 77509)] },
-    { year: 2025, asOf: "2025-12-28", months: [m("2025-01", 277357, 89631, 77747, 108240), m("2025-10", 30000, 10000, 12000, 8000), m("2025-11", 58730, 16187, 15310, 25481), m("2025-12", 44193, 33180, 13034, -2317)] },
+    { year: 2025, asOf: "2025-12-28", fullMonths: [m("2025-01", 297357, 89631, 143989, 64486)], months: [m("2025-01", 277357, 89631, 77747, 108240), m("2025-10", 30000, 10000, 12000, 8000), m("2025-11", 58730, 16187, 15310, 25481), m("2025-12", 44193, 33180, 13034, -2317)] },
   ],
   incomeByType: [{ name: "Service", amount: 147491 }, { name: "Production", amount: 276677 }, { name: "Discounts given", amount: -14190 }, { name: "Unused", amount: 0 }],
   incomeTotal: 556701,
@@ -275,13 +275,19 @@ const QBO = {
 };
 {
   const mo = D.plPeriod(QBO, "month");
-  eq("month to date against the same days last year", [mo.head, mo.prevYear, mo.rows.income, mo.rows.net],
-    ["Dec 1\u201328, 2026", 2025, { cur: 90737, prev: 44193, change: 46544, pct: "+105%" }, { cur: 33380, prev: -2317, change: 35697, pct: "" }]);
+  eq("month to date against the same days last year", [mo.head, mo.prevYear, mo.prevHead, mo.prevWhole, mo.rows.income, mo.rows.net],
+    ["Dec 1\u201328, 2026", 2025, "Dec 1\u201328, 2025", false, { cur: 90737, prev: 44193, change: 46544, pct: "+105%" }, { cur: 33380, prev: -2317, change: 35697, pct: "" }]);
   eq("the rows add up", [mo.rows.direct.cur, mo.rows.gross.cur, mo.rows.overhead.cur, mo.rows.other.cur], [41754, 48983, 13058, -2545]);
   const q = D.plPeriod(QBO, "quarter");
-  eq("quarter to date", [q.head, q.from, q.rows.income.cur, q.rows.income.prev, q.rows.net.cur], ["Oct 1\u2013Dec 28, 2026", 9, 216234, 132923, 69930]);
+  eq("quarter to date", [q.head, q.prevHead, q.from, q.rows.income.cur, q.rows.income.prev, q.rows.net.cur], ["Oct 1\u2013Dec 28, 2026", "Oct 1\u2013Dec 28, 2025", 9, 216234, 132923, 69930]);
+  // The year view compares with ALL of last year, year-end entries included,
+  // so the column matches QuickBooks' own annual report.
   const y = D.plPeriod(QBO, "year");
-  eq("year to date", [y.head, y.rows.income.cur, y.rows.net.cur, y.rows.net.prev, y.rows.net.pct], ["Jan 1\u2013Dec 28, 2026", 556701, 78188, 139404, "\u221244%"]);
+  eq("year to date against the whole of last year", [y.head, y.prevHead, y.prevWhole, y.rows.income.cur, y.rows.income.prev, y.rows.net.cur, y.rows.net.prev, y.rows.net.pct],
+    ["Jan 1\u2013Dec 28, 2026", "2025", true, 556701, 297357, 78188, 64486, "+21%"]);
+  const noWhole = Object.assign({}, QBO, { priorYears: QBO.priorYears.map((p) => ({ year: p.year, asOf: p.asOf, months: p.months })) });
+  const ys = D.plPeriod(noWhole, "year");
+  eq("without the whole year it says which days it has", [ys.prevHead, ys.prevWhole, ys.rows.net.prev], ["Jan 1\u2013Dec 28, 2025", false, 139404]);
   eq("no earlier year: nothing to compare", [D.plPeriod(Object.assign({}, QBO, { priorYears: [] }), "month").rows.income, D.plPeriod(Object.assign({}, QBO, { priorYears: [] }), "month").prevYear],
     [{ cur: 90737, prev: null, change: null, pct: "" }, null]);
   eq("no figures: no table", [D.plPeriod({ connected: false }, "month"), D.plPeriod(null, "month")], [null, null]);
@@ -291,8 +297,12 @@ const QBO = {
 {
   const hl = D.headline(QBO);
   eq("income this month, a line per earlier year, newest first", [hl.income.value, hl.income.change.text, hl.income.change.up, hl.income.years],
-    [90737, "105%", true, [{ year: 2025, value: 44193 }, { year: 2024, value: 60966 }]]);
-  eq("net profit this year", [hl.net.value, hl.net.change.text, hl.net.change.up, hl.net.years], [78188, "44%", false, [{ year: 2025, value: 139404 }, { year: 2024, value: 78509 }]]);
+    [90737, "105%", true, [{ year: 2025, label: "2025, to Dec 28", value: 44193 }, { year: 2024, label: "2024, to Dec 28", value: 60966 }]]);
+  eq("net profit this year", [hl.net.value, hl.net.change.text, hl.net.change.up, hl.net.years], [78188, "44%", false, [{ year: 2025, label: "2025, to Dec 28", value: 139404 }, { year: 2024, label: "2024, to Dec 28", value: 78509 }]]);
+  const nov = D.headline({ asOf: "2026-11-30", months: QBO.months.slice(0, 11), priorYears: QBO.priorYears });
+  eq("a finished month drops the 'to' from income, not from the year", [nov.income.years[0].label, nov.net.years[0].label], ["2025", "2025, to Nov 30"]);
+  const dec = D.headline(Object.assign({}, QBO, { asOf: "2026-12-31" }));
+  eq("a finished year is just the year", [dec.income.years[0].label, dec.net.years[0].label], ["2025", "2025"]);
   eq("no figures: no headline", D.headline({}), null);
 }
 {

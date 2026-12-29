@@ -1,6 +1,6 @@
-"""QuickBooks figures for the dashboard: profit and loss by month (this year, and
-the same days of each earlier year the books cover), income by account, sales by
-customer, cash in the bank and bills to pay.
+"""QuickBooks figures for the dashboard: profit and loss by month (this year, the
+same days of each earlier year the books cover, and last year whole), income by
+account, sales by customer, cash in the bank and bills to pay.
 
 Read-only. Everything here is a GET against QuickBooks; nothing is written
 there or to our own tables. `build_dashboard` makes the calls one after another
@@ -316,6 +316,9 @@ async def build_dashboard(
                 {"start_date": f"{as_of[:4]}-01-01", "end_date": as_of, "summarize_column_by": "Month"}, **kw))
         return make
 
+    def _whole(year_: str):
+        return _prior(f"{year_}-12-31")
+
     async def _clients():
         return parse_customer_sales(await _report(
             conn, db, "CustomerSales", {"start_date": f"{year}-01-01", "end_date": today}, **kw))
@@ -341,7 +344,20 @@ async def build_dashboard(
             continue
         if not has_activity(got["months"]):
             break
-        prior_years.append({"year": int(as_of[:4]), "asOf": as_of, "months": got["months"]})
+        entry = {"year": int(as_of[:4]), "asOf": as_of, "months": got["months"]}
+        # Last year is also read whole. Its books are closed with entries dated
+        # at the very end of December (depreciation, officers' pay), so "2025
+        # to this day" and "2025" can be far apart, and the year view of the
+        # profit and loss shows the figure that matches QuickBooks' own annual
+        # report. One more report, so only for the year the table compares with.
+        if back == 1:
+            if as_of.endswith("-12-31"):
+                entry["fullMonths"] = got["months"]
+            else:
+                whole = await guarded(f"full{as_of[:4]}", _whole(as_of[:4]), None)
+                if whole is not None:
+                    entry["fullMonths"] = whole["months"]
+        prior_years.append(entry)
     clients = await guarded("topClients", _clients, None)
     cash = await guarded("cash", _cash, None)
     bills = await guarded("bills", _bills, None)
