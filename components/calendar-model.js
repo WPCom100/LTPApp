@@ -30,7 +30,13 @@
     var pa = parts(a), pb = parts(b);
     return Math.round((Date.UTC(pb.y, pb.m, pb.d) - Date.UTC(pa.y, pa.m, pa.d)) / 86400000);
   }
-  function today() { var d = new Date(); return fromParts(d.getFullYear(), d.getMonth(), d.getDate()); }
+  // The app's own "today" (domain-util.js) when it is loaded, so the calendar
+  // marks the same day as the rest of the app whatever rule that follows.
+  function today() {
+    var app = typeof window.LTP_todayISO === "function" ? window.LTP_todayISO() : "";
+    if (isISO(app)) return app;
+    var d = new Date(); return fromParts(d.getFullYear(), d.getMonth(), d.getDate());
+  }
   // The Sunday on or before `iso`. Weeks run Sunday → Saturday, as the old
   // calendar's did.
   function weekStart(iso) { return addDays(iso, -dow(iso)); }
