@@ -120,6 +120,17 @@ window.LTP_todayISO = function() {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 };
 
+// The status a project's dates alone imply. The server moves projects along by
+// this rule (backend/project_status.py::date_status); the browser needs it only
+// to say where a reopened project goes back to.
+window.LTP_projectDateStatus = function(project, today) {
+  var t = today || window.LTP_todayISO();
+  var start = (project && project.startDate) || "";
+  var end = (project && project.endDate) || start;
+  if (end && end < t) return "ended";
+  return start && start <= t ? "in-progress" : "upcoming";
+};
+
 // 256-bit URL-safe random token, equivalent to Python's secrets.token_urlsafe(32).
 // Used by quote/invoice save flows to mint a share_token at the moment of
 // creation, so the entity's React state has the token immediately — the

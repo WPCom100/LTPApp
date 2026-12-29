@@ -43,6 +43,9 @@ html2text==2024.2.26    # HTML → plain text for the text/plain alternative par
 # encrypted pushes to the browser push service (backend/webpush.py). Pulls in
 # py-vapid + http-ece; both lean on the cryptography pin above.
 pywebpush==2.0.0
+# IANA time zones for zoneinfo, so America/Chicago resolves on a host that ships
+# no system tz database (backend/business_time.py).
+tzdata==2026.6
 # Removed (re-add when needed):
 #   python-dotenv        — Railway provides env vars directly; only needed for local .env files
 #   pydantic-settings    — no settings classes in use

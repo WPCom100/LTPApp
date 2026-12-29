@@ -456,13 +456,18 @@
 // there too; the phone and email helpers moved from ui.js to theme.js.
 // quotes-builder.js, schedule-builder.js, invoices.js, labor.js, crm-shell.js,
 // entity-quick-form.js, ui.js, theme.js, domain-flows.js, settings.js.
-// v130: Calendar rebuilt. A project is one bar across the days it runs (named
+// v130: declined quotes stay out of the quote list unless the Declined filter
+// is picked. quotes-list.js.
+// v131: Projects: the Ended status, Mark Complete / Reopen on the project screen,
+// and a note on the form that statuses move themselves. crm-projects.js,
+// crm-companies.js, domain-util.js, theme.js, data/settings.js.
+// v132: Calendar rebuilt. A project is one bar across the days it runs (named
 // once per week, not repeated in every day cell) and each scheduled call is a
 // one-line chip; rows grow to fit instead of clipping. Week and List views, a
 // day panel (#/calendar/day/<date>), a per-project filter, and a phone month
 // with the tapped day spelled out under it. calendar-model.js (new),
 // calendar-grid.js, calendar.js, nav-registry.js, index.html.
-var CACHE_VERSION = 'ltp-shell-v130';
+var CACHE_VERSION = 'ltp-shell-v132';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',

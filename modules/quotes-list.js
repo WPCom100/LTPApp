@@ -76,7 +76,9 @@
       // Converted quotes are hidden by default (they've become invoices) — the
       // "Show Converted" toggle brings them back into the list.
       if (!showConverted && qt.status === "converted") return false;
-      if (filter !== "all" && qt.status !== filter) return false;
+      // Declined quotes are dead ends, so "All" leaves them out too. The
+      // Declined chip is the only place they show.
+      if (filter === "all" ? qt.status === "declined" : qt.status !== filter) return false;
       if (q) {
         var hay = (displayRef(qt) + " " + clientLabel(qt) + " " + jobName(qt)).toLowerCase();
         if (hay.indexOf(q) === -1) return false;

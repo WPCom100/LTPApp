@@ -99,11 +99,22 @@
         "+ " + others.join(", "));
     }
     var localNav = window.LTPRouter.navigate;
+    // Projects complete themselves once they have ended and are fully billed
+    // (backend/project_status.py); this is the by-hand version, for a job that
+    // will never meet that rule. Reopen puts it back where its dates say.
+    var isDone = project.status === "completed";
+    function toggleComplete() {
+      var next = isDone ? window.LTP_projectDateStatus(project) : "completed";
+      ctx.setProjects(function(prev) { return prev.map(function(p) { return p.id === project.id ? Object.assign({}, p, { status: next }) : p; }); });
+      window.LTP_toast(isDone ? "Project reopened" : "Project marked complete", { message: project.name, variant: "success" });
+    }
 
     return h(window.LTPModal, { title: project.name, onClose: function() { ctx.setSelectedProjectId(null); }, wide: true },
       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 } },
         h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } }, h(window.Badge, { status: CAT_KEYS[project.category] }), h(window.Badge, { status: project.status }), h("span", { style: { fontSize: "12px", color: B.textMut } }, "\u00b7"), h("span", { style: { fontSize: "12px", color: B.textSec, cursor: "pointer", textDecoration: "underline" }, onClick: function() { if (company) ctx.setSelectedCompanyId(company.id); } }, company ? company.name : "")),
-        h("div", { style: { display: "flex", gap: 6 } }, h(window.Btn, { small: true, variant: "ghost", onClick: function() { ctx.setEditProjectId(project.id); } }, "Edit"), h(window.Btn, { small: true, variant: "danger", onClick: function() { ctx.setDeleteConfirm({ type: "project", id: project.id, name: project.name }); } }, "Delete"))
+        h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" } },
+          project.status !== "cancelled" && h(window.Btn, { small: true, variant: isDone ? "ghost" : "primary", onClick: toggleComplete }, isDone ? "Reopen" : "Mark Complete"),
+          h(window.Btn, { small: true, variant: "ghost", onClick: function() { ctx.setEditProjectId(project.id); } }, "Edit"), h(window.Btn, { small: true, variant: "danger", onClick: function() { ctx.setDeleteConfirm({ type: "project", id: project.id, name: project.name }); } }, "Delete"))
       ),
       h("div", { style: { fontSize: "12px", color: B.textMut, marginBottom: 16 } }, fmt(project.startDate) + " \u2192 " + fmt(project.endDate)),
       h(window.LTPTabs, { tabs: [{ id: "overview", label: "Overview" }, { id: "notes", label: "Notes", count: project.notes.length }, { id: "schedule", label: "Schedule", count: project.schedule.length }, { id: "meetings", label: "Meetings", count: project.meetings.length }, { id: "budget", label: "Budget" }, { id: "quotes", label: "Quotes", count: projectQuotes.length }, { id: "invoices", label: "Invoices", count: projectInvoices.length }], active: projTab, onChange: setProjTab }),
@@ -372,7 +383,11 @@
             createKind: "company", allowEdit: true }),
           h(window.LTPSelect, { label: "Category", value: cat, onChange: setCat, options: CATS.map(function(c) { return { value: c, label: c }; }) })
         ),
-        initial && h(window.LTPSelect, { label: "Status", value: projStatus, onChange: setProjStatus, options: [{ value: "upcoming", label: "Upcoming" }, { value: "in-progress", label: "In Progress" }, { value: "completed", label: "Completed" }] }),
+        initial && h("div", null,
+          h(window.LTPSelect, { label: "Status", value: projStatus, onChange: setProjStatus, options: [{ value: "upcoming", label: "Upcoming" }, { value: "in-progress", label: "In Progress" }, { value: "ended", label: "Ended" }, { value: "completed", label: "Completed" }]
+            .concat(initial.status === "cancelled" ? [{ value: "cancelled", label: "Cancelled" }] : []) }),
+          h("div", { style: { fontSize: "10px", color: B.textMut, marginTop: 3, lineHeight: 1.4 } },
+            "Updates itself: In Progress on the start date, Ended after the end date, Completed once it has ended and everything is invoiced.")),
         h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 } },
           h(window.LTPInput, { label: "Start Date", value: start, onChange: setStart, type: "date" }),
           h(window.LTPInput, { label: "End Date", value: end, onChange: setEnd, type: "date" })
