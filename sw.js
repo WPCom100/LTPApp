@@ -458,7 +458,10 @@
 // entity-quick-form.js, ui.js, theme.js, domain-flows.js, settings.js.
 // v130: declined quotes stay out of the quote list unless the Declined filter
 // is picked. quotes-list.js.
-var CACHE_VERSION = 'ltp-shell-v130';
+// v131: Projects: the Ended status, Mark Complete / Reopen on the project screen,
+// and a note on the form that statuses move themselves. crm-projects.js,
+// crm-companies.js, domain-util.js, theme.js, data/settings.js.
+var CACHE_VERSION = 'ltp-shell-v131';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',

@@ -83,7 +83,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend import gmail, livesync, models
+from backend import gmail, livesync, models, project_status
 from backend.activity import append_activity
 from backend.routes.api import _row_to_dict
 from backend.email_compose import (
@@ -428,6 +428,15 @@ async def send_email(
     # The activity stamp and the receipt columns are both on a synced row, so
     # every other window needs to know. get_db publishes only what was marked.
     livesync.mark_dirty(db, "invoices" if body.entityType == "invoice" else "quotes")
+    # Sending the last draft invoice is what makes a job 100% billed.
+    # Best-effort: the email is already out, so nothing here may undo its record
+    # (the periodic sweep settles whatever this misses).
+    if marked:
+        try:
+            if await project_status.settle(db, doc_project_ids(entity)):
+                livesync.mark_dirty(db, "projects")
+        except Exception as e:  # noqa: BLE001
+            print(f"[LTP] project-status after send failed: {e}", flush=True)
 
     await db.refresh(entity)
     return {

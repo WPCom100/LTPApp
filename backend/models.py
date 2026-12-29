@@ -127,7 +127,8 @@ class Contact(Base):
 class Project(Base):
     """A job for a client — a wedding, gala, corporate event, etc. Hangs
     quotes/invoices/allocations off it. `status` ∈ {upcoming, in-progress,
-    completed, cancelled}. `category` ∈ {rental, labor, service,
+    ended, completed, cancelled}; it moves itself with the dates and the billing
+    (backend/project_status.py). `category` ∈ {rental, labor, service,
     full-production} (drives badge color and dashboard grouping)."""
     __tablename__ = "projects"
 
@@ -135,7 +136,11 @@ class Project(Base):
     name = Column(String(255), nullable=False)
     company_id = Column(Integer, ForeignKey("companies.id", ondelete="SET NULL"), nullable=True, index=True)
     category = Column(String(100), default="")           # {rental, labor, service, full-production}
-    status = Column(String(50), default="upcoming")      # {upcoming, in-progress, completed, cancelled}
+    status = Column(String(50), default="upcoming")      # {upcoming, in-progress, ended, completed, cancelled}
+    # Someone reopened this project after it was completed, so the 100%-billed
+    # rule must not complete it again. Server-owned (_READONLY_COLS in
+    # backend/routes/api.py).
+    completion_hold = Column(Boolean, default=False)
     # Manual/one-off shift marker. An "internal" project is a lightweight
     # container for labor that doesn't belong to a client job — warehouse
     # load-outs, prep days, etc. It carries no company and is created through the

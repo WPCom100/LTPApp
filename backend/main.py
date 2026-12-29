@@ -12,7 +12,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuth
 
-from backend import livesync, models, qbo_bill_poll, qbo_receipts
+from backend import livesync, models, project_status, qbo_bill_poll, qbo_receipts
 from backend.database import init_db, async_session
 from backend.email_compose import crew_host
 from backend import rental_bookings
@@ -192,6 +192,9 @@ async def lifespan(app: FastAPI):
     sweeper = asyncio.create_task(_session_sweeper_loop(), name="ltp_session_sweeper")
     receipt_poller = asyncio.create_task(_qbo_receipt_poll_loop(), name="ltp_qbo_receipt_poller")
     bill_poller = asyncio.create_task(_qbo_payout_poll_loop(), name="ltp_qbo_payout_poller")
+    # Project statuses that follow the calendar and the billing.
+    project_statuses = asyncio.create_task(
+        project_status.loop(async_session), name="ltp_project_status")
     # Live-sync safety sweep. Request-scoped writes publish themselves from
     # get_db; this catches the writers that bypass it (the QuickBooks sync
     # engine and both pollers above open their own sessions). ONE task for the
@@ -208,9 +211,9 @@ async def lifespan(app: FastAPI):
         livesync.begin_shutdown()
         # Graceful shutdown: cancel, then await so each task actually finishes
         # its current iteration (asyncio.Task.cancel() alone just sets a flag).
-        for task in (sweeper, receipt_poller, bill_poller, livesync_sweeper):
+        for task in (sweeper, receipt_poller, bill_poller, project_statuses, livesync_sweeper):
             task.cancel()
-        for task in (sweeper, receipt_poller, bill_poller, livesync_sweeper):
+        for task in (sweeper, receipt_poller, bill_poller, project_statuses, livesync_sweeper):
             try:
                 await task
             except (asyncio.CancelledError, Exception):

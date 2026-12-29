@@ -39,7 +39,7 @@ window.LTP_DATA_SETTINGS = {
     // Project categories
     rental: "#6FA8F5", labor: "#F5B83D", service: "#5FD08A", "full-production": "#FF8A50",
     // Other
-    "in-progress": "#F5B83D", completed: "#5FD08A", upcoming: "#6FA8F5",
+    "in-progress": "#F5B83D", ended: "#FF8A50", completed: "#5FD08A", upcoming: "#6FA8F5",
     invoiced: "#FF8A50", booked: "#F5B83D", cancelled: "#8A99A0",
   },
 
