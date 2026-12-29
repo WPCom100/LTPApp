@@ -449,3 +449,84 @@ if __name__ == "__main__":
         _client.__exit__(None, None, None)
     print("qbo-payout-routes suite — PASS: %d   FAIL: %d" % (passed, failed))
     raise SystemExit(1 if failed else 0)
+
+
+# ── Payouts not exported yet (the dashboard's check) ─────────────────────────
+
+def _pending(client, admin, today):
+    """GET /payouts/pending as if the business day were `today`."""
+    from backend.routes import qbo as qbo_routes
+    saved = qbo_routes.business_today
+    qbo_routes.business_today = lambda: today
+    try:
+        return client.get("/api/qbo/payouts/pending", cookies={"ltp_session": admin})
+    finally:
+        qbo_routes.business_today = saved
+
+
+def test_pending_requires_admin():
+    client, admin, member, _ = _setup(payPeriodAnchor="2026-07-06")
+    assert client.get("/api/qbo/payouts/pending").status_code == 401
+    assert client.get("/api/qbo/payouts/pending", cookies={"ltp_session": member}).status_code == 403
+    assert client.get("/api/qbo/payouts/pending", cookies={"ltp_session": admin}).status_code == 200
+
+
+def test_pending_starts_the_day_after_the_period_ends():
+    client, admin, _, crew_id = _setup(payPeriodAnchor="2026-07-06", payPeriodPayDayOffsetDays=5,
+                                       qboPayoutExpenseAccountId="80")
+    # Sunday the 19th is the period's last day: nothing is late yet.
+    # (The suite shares one database, so other tests' shifts may sit in this or
+    # an earlier period: look for this period, not for an empty list.)
+    last_day = _pending(client, admin, "2026-07-19").json()
+    assert last_day["configured"] is True
+    assert all(p["start"] != "2026-07-06" for p in last_day["periods"])
+
+    # Monday the 20th: the period has ended and the signed day is not exported.
+    body = _pending(client, admin, "2026-07-20").json()
+    assert body["configured"] is True
+    period = body["periods"][0]
+    assert period["start"] == "2026-07-06" and period["end"] == "2026-07-19" and period["payDay"] == "2026-07-24"
+    assert period["crewCount"] >= 1 and period["total"] >= 600.0
+    assert any(n.startswith("Alex Crew") for n in period["names"])
+
+
+def test_pending_leaves_out_what_is_exported_and_looks_back_three_periods():
+    client, admin, _, crew_id = _setup(payPeriodAnchor="2026-07-06", qboPayoutExpenseAccountId="80")
+    before = _pending(client, admin, "2026-07-20").json()["periods"][0]
+
+    # Export this crew member's bill by hand: an up-to-date PayoutBill row whose
+    # signature matches what the planner would bill today.
+    from backend import payouts as payouts_mod, qbo_payouts
+    from backend.database import async_session
+    from backend.routes import qbo as qbo_routes
+    from sqlalchemy import select
+
+    async def export():
+        async with async_session() as db:
+            period, _err = await qbo_routes._resolve_period(db, "2026-07-06", "2026-07-19")
+            drafts = await payouts_mod.load_payout_drafts(db, period["start"], period["end"])
+            services = (await db.execute(select(models.Service))).scalars().all()
+            accounts = await qbo_payouts.resolve_payout_accounts(db, services)
+            draft = next(d for d in drafts if d["contact_id"] == crew_id)
+            plan = qbo_payouts.plan_bill(crew_id, draft, period, accounts)
+            db.add(models.PayoutBill(contact_id=crew_id, period_start=period["start"], period_end=period["end"],
+                                     period_index=period["index"], doc_number=plan["doc_number"],
+                                     amount=plan["total"], line_signature=plan["signature"],
+                                     qb_bill_id="9001", qb_sync_status="synced"))
+            await db.commit()
+
+    asyncio.run(export())
+    after = _pending(client, admin, "2026-07-20").json()["periods"]
+    after = after[0] if after else {"crewCount": 0, "total": 0.0, "names": []}
+    assert after["crewCount"] == before["crewCount"] - 1
+    assert round(before["total"] - after["total"], 2) == 600.0
+
+    # Four periods on, July 6-19 is outside the three the dashboard looks back over.
+    later = _pending(client, admin, "2026-09-20").json()["periods"]
+    assert all(p["start"] != "2026-07-06" for p in later)
+    assert len(later) <= 3
+
+
+def test_pending_says_when_pay_periods_are_not_set_up():
+    client, admin, _, _ = _setup(payPeriodAnchor=None)
+    assert _pending(client, admin, "2026-07-20").json() == {"configured": False, "periods": []}

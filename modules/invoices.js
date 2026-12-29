@@ -819,14 +819,22 @@
     });
   }
 
-  function InvoiceBuilder({ invoiceId, isNew, invoices, setInvoices, getNextInvoiceId,
+  function InvoiceBuilder({ invoiceId, isNew, seedProjectId, invoices, setInvoices, getNextInvoiceId,
                             companies, setCompanies, contacts, setContacts, projects, quotes, setQuotes,
                             equipment, products, services, clientRates, fees, settings, isAdmin, qbo }) {
     var isMobile = window.LTP_useIsMobile();
 
 
     var initial = useMemo(function() {
-      if (isNew) return emptyInvoice();
+      if (isNew) {
+        // #/invoices/new?project=12 — a new invoice for that project, as the
+        // dashboard's "Create invoice" opens for a job that has ended. The
+        // project is in the URL so a reload starts the same invoice.
+        var blank = emptyInvoice();
+        var seed = seedProjectId == null ? null : projects.find(function(p) { return String(p.id) === String(seedProjectId); });
+        if (!seed) return blank;
+        return Object.assign(blank, window.LTP_linkDocProject(blank, seed.id), seed.companyId ? { companyId: seed.companyId } : {});
+      }
       var inv = invoices.find(function(x) { return x.id === invoiceId; });
       return inv ? cloneInvoice(inv) : emptyInvoice();
     }, [invoiceId, isNew]);
@@ -2684,6 +2692,7 @@
     if (isBuilder) {
       return h(InvoiceBuilder, {
         invoiceId: route.id, isNew: !route.id && route.action === "new",
+        seedProjectId: (route.query && route.query.project) || null,
         invoices: props.invoices, setInvoices: props.setInvoices, getNextInvoiceId: props.getNextInvoiceId,
         companies: props.companies, setCompanies: props.setCompanies,
         contacts: props.contacts, setContacts: props.setContacts, projects: props.projects,

@@ -472,7 +472,14 @@
 // day panel (#/calendar/day/<date>), a per-project filter, and a phone month
 // with the tapped day spelled out under it. calendar-model.js (new),
 // calendar-grid.js, calendar.js, nav-registry.js, index.html.
-var CACHE_VERSION = 'ltp-shell-v133';
+// v134: Dashboard rebuilt. Needs attention (crew gaps, overdue and draft
+// invoices, payouts not yet in QuickBooks after a pay period, expired quotes),
+// cash / owed / income / net profit with year-over-year, current and upcoming
+// projects, quotes awaiting a reply and declined (move back to draft or
+// dismiss), and QuickBooks reports: profit & loss by month, income by type,
+// top clients. #/invoices/new?project=<id> starts an invoice for a project.
+// dashboard-model.js (new), dashboard.js, invoices.js, app.js, index.html.
+var CACHE_VERSION = 'ltp-shell-v134';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',
