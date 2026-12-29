@@ -157,9 +157,8 @@
       if (!drift || !keys || !keys.length || !o.writeLocked) return;
       var sections = window.LTP_keepLaborSync(draft, drift, keys, nowIso());
       if (sections === draft.sections) return;
-      var n = new Date();
       o.writeLocked({ sections: sections, activity: (draft.activity || []).concat([{
-        id: o.genId("act"), date: window.LTP_todayISO(), time: n.toTimeString().substring(0, 5), type: "updated",
+        id: o.genId("act"), date: window.LTP_todayISO(), time: window.LTP_nowTime(), type: "updated",
         user: window.LTP_CURRENT_USER || "User", message: "Schedule changes kept as is (" + nameOf(pid) + ")",
         changes: window.LTP_laborSyncChanges(drift, [], keys) }]) });
     }

@@ -10,8 +10,7 @@ window.DashboardView = function({ companies, projects, quotes, equipment, invoic
 
   // ── Upcoming schedule (next 7 days) ────────────────────────────────────
   var upcoming = [];
-  var endDate = new Date(); endDate.setDate(endDate.getDate() + 7);
-  var endISO = endDate.toISOString().substring(0, 10);
+  var endISO = window.LTP_isoAddDays(today, 7);
   (projects || []).forEach(function(p) {
     if (p.internal || p.status === "completed") return;  // manual/one-off shifts are a Labor concern, not the client overview
     (p.schedule || []).forEach(function(s) {
@@ -49,7 +48,7 @@ window.DashboardView = function({ companies, projects, quotes, equipment, invoic
   var overdue = inv.filter(function(i) { return window.LTP_isOverdue(i); }).map(function(i) {
     var t = window.LTP_INVOICE_TOTALS(i);
     var comp = companies.find(function(c) { return c.id === i.companyId; });
-    return { id: i.id, ref: window.LTP_INVOICE_REF(i), company: comp ? comp.name : "?", balance: t.balance, dueDate: i.dueDate, daysPast: Math.floor((new Date() - new Date(i.dueDate)) / 86400000) };
+    return { id: i.id, ref: window.LTP_INVOICE_REF(i), company: comp ? comp.name : "?", balance: t.balance, dueDate: i.dueDate, daysPast: Math.round((new Date(today) - new Date(i.dueDate)) / 86400000) };
   });
 
   // ── Cash flow summary ─────────────────────────────────────────────────
@@ -68,7 +67,7 @@ window.DashboardView = function({ companies, projects, quotes, equipment, invoic
   recentActivity = recentActivity.slice(0, 15);
 
   // ── Greeting ───────────────────────────────────────────────────────────
-  var hr = new Date().getHours();
+  var hr = parseInt(window.LTP_nowTime(), 10);
   var greeting = hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
   var userName = (settings || {}).userName || "";
 

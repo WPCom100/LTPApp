@@ -135,7 +135,7 @@ shell exports.
 | `LTP_TRUST_PROXY_HOPS` | Optional | `1` | Number of trusted reverse-proxy hops sitting between the client and the app. `1` is correct for Railway with no CDN. Bump to `2` if you front Railway with Cloudflare/Fastly, `3` for two CDNs, etc. Set to `0` for purely-local dev with no proxy. **Misconfiguring higher than actual hops enables IP spoofing** — match it to your real topology. |
 | `LTP_MAX_PAYLOAD_BYTES` | Optional | `10485760` | Max request body size; rejects with 413 above this. |
 | `LTP_SESSION_SWEEP_INTERVAL_SECONDS` | Optional | `3600` | How often the background sweeper deletes expired session rows. |
-| `LTP_BUSINESS_TZ` | Optional | `America/Chicago` | The business's time zone: what "today" is when the server decides by date (`backend/business_time.py`). |
+| `LTP_BUSINESS_TZ` | Optional | `America/Chicago` | The business's time zone on the server: what "today" is and how dates and times are written (`backend/business_time.py`). The screens are always Central (`LTP_BUSINESS_TZ` in `components/domain-util.js`); change both together. |
 | `LTP_PROJECT_STATUS_INTERVAL_SECONDS` | Optional | `600` | How often project statuses are checked against the calendar. See [Project statuses](#project-statuses-that-move-themselves). |
 | `QBO_CLIENT_ID` / `QBO_CLIENT_SECRET` | **Required for QuickBooks** | — | OAuth app credentials from the [Intuit Developer](https://developer.intuit.com) portal → your app → Keys & credentials. Reuses `LTP_TOKEN_ENCRYPTION_KEY` to encrypt the stored QuickBooks tokens at rest. |
 | `QBO_REDIRECT_URI` | **Required for QuickBooks** | — | The full `https://yourdomain/api/qbo/callback` URL. Must match a redirect URI registered on the Intuit app (add both sandbox and production variants). |
@@ -909,6 +909,15 @@ than shrunk from the desktop ledger. Desktop is untouched.
 Short dates come from `window.LTP_formatDateShort` / `LTP_formatDateRangeShort`
 (`components/domain-util.js`), which build from the ISO parts so a bare
 `YYYY-MM-DD` stays the calendar day it names in every timezone.
+
+**Everything runs on Central time**, daylight saving included, whatever zone the
+device or the server is in. In the browser, take today from `window.LTP_todayISO()`,
+the time of day from `LTP_nowTime()`, a stored timestamp through
+`LTP_businessTime(iso)`, and count days with `LTP_isoAddDays`
+(`components/domain-util.js`). On the server, use `backend/business_time.py`. Never
+take a calendar day from `toISOString()`, `date.today()` or `datetime.now()`: the
+UTC day is tomorrow from 6 PM Central (7 PM in summer). The database keeps exact
+moments in UTC.
 
 ### The phone kit (`components/ui.js`)
 

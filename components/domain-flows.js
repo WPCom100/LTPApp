@@ -20,16 +20,13 @@
 (function () {
   function _genId(o) { return (o && o.genId) || window.LTP_genId; }
   function _today(o) { return (o && o.today) || window.LTP_todayISO(); }
-  function _now(o) { return (o && o.now) || new Date().toTimeString().substring(0, 5); }
+  function _now(o) { return (o && o.now) || window.LTP_nowTime(); }
   function _user(o) { return (o && o.user) || window.LTP_CURRENT_USER || "User"; }
-  // The screens computed a due date as `new Date()` plus the terms, read back
-  // as a UTC date. o.dueDate lets the server pass the same value it computed
-  // for the same clock; otherwise it is computed here exactly as before.
+  // The due date: the terms counted from the invoice date, unless one is given.
   function _due(o) {
     if (o && o.dueDate) return o.dueDate;
     // o.from: the invoice builder's net30(today) counts from the invoice date.
-    var d = new Date((o && o.from) || Date.now()); d.setDate(d.getDate() + (window.LTP_DEFAULT_TERMS || 30));
-    return d.toISOString().substring(0, 10);
+    return window.LTP_isoAddDays((o && o.from) || _today(o), window.LTP_DEFAULT_TERMS || 30);
   }
 
   // ── Catalog lines ─────────────────────────────────────────────────────────
@@ -537,7 +534,7 @@
         return (Number(it.invoicedQty) || 0) >= (Number(it.qty) || 0);
       });
     });
-    var yr = (quote.createdDate || "").substring(0, 4) || String(new Date().getFullYear());
+    var yr = (quote.createdDate || "").substring(0, 4) || window.LTP_todayISO().substring(0, 4);
     var invRef = o.target
       ? window.LTP_INVOICE_REF(o.target)
       : "INV-" + yr + "-" + String(o.newId).padStart(3, "0");

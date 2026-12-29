@@ -171,7 +171,8 @@ def test_fallback_matches_settings_default():
 
 def test_reconcile_paid_idempotent():
     print("test_reconcile_paid_idempotent")
-    now = datetime(2026, 6, 24, tzinfo=timezone.utc)
+    # 1 AM UTC on the 25th is still the evening of the 24th in Central time.
+    now = datetime(2026, 6, 25, 1, 0, tzinfo=timezone.utc)
     inv = models.Invoice(status="sent", paid_date="", payments=[])
     changed = qr._reconcile_paid(inv, 1000.0, now)
     _check("first reconcile changes", changed is True)

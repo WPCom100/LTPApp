@@ -1570,7 +1570,7 @@
           });
           var actionLabel = pos.status === "confirmed" ? "Position cancelled" : pos.status === "accepted" ? "Crew released" : "Request withdrawn";
           var actEntry = {
-            id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+            id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
             type: "saved", user: (window.LTP_CURRENT_USER || "User"),
             message: actionLabel + ": " + (pos.crewName || "?") + " as " + (pos.role || "?") + " (" + changeCount + " item" + (changeCount > 1 ? "s" : "") + ")",
             changes: [{ cat: (pos.date ? fmt(pos.date) : ""), detail: (pos.crewName || "?") + " " + pos.status + " \u2192 " + newStatus + (clearCrew ? " (crew removed)" : "") + " \u00d7" + changeCount }]
@@ -2512,7 +2512,7 @@
     React.useEffect(function() {
       if (isMobile && todayRef.current) todayRef.current.scrollIntoView({ block: "start" });
     }, [isMobile, monthOffset]);
-    var now = new Date();
+    var now = window.LTP_todayDate();
     var viewDate = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
     var year = viewDate.getFullYear(), month = viewDate.getMonth();
     var monthName = viewDate.toLocaleString("default", { month: "long", year: "numeric" });
@@ -2599,7 +2599,7 @@
     // before navigating here. Consume it once (lazy init) to open on that day's
     // week and scroll to it; clear it so a later revisit opens on the current week.
     function weekOffsetForDate(iso) {
-      var n = new Date();
+      var n = window.LTP_todayDate();
       var nmo = n.getDay() === 0 ? -6 : 1 - n.getDay();
       var thisMon = new Date(n.getFullYear(), n.getMonth(), n.getDate() + nmo);
       var t = new Date(iso + "T12:00:00");
@@ -2620,14 +2620,14 @@
     }, [isMobile, weekOffset]);
     var crew = contacts.filter(function(c) { return c.isCrew && c.crewStatus === "active"; });
 
-    var now = new Date();
+    var now = window.LTP_todayDate();
     var dayOfWeek = now.getDay();
     var mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
     var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + mondayOffset + (weekOffset * 7));
     var weekDates = [];
     for (var i = 0; i < 7; i++) {
       var d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
-      weekDates.push(d.toISOString().substring(0, 10));
+      weekDates.push(window.LTP_isoFromParts(d.getFullYear(), d.getMonth(), d.getDate()));
     }
     var weekLabel = isMobile ? window.LTP_formatDateRangeShort(weekDates[0], weekDates[6]) : fmt(weekDates[0]) + " \u2014 " + fmt(weekDates[6]);
 
@@ -3092,7 +3092,7 @@
           var updated = row.kind === "flat"
             ? Object.assign({}, p, { fixedPositions: window.LTP_setFixedAdjustments(p.fixedPositions || [], row.posId, list) })
             : Object.assign({}, p, { schedule: window.LTP_setPayAdjustments(p.schedule || [], row.crewId, row.date, list) });
-          var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+          var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
             type: "saved", user: (window.LTP_CURRENT_USER || "User"),
             message: "Pay adjustments: " + who + " \u2014 " + what + " \u2192 " +
               (list.length ? (list.length + " item" + (list.length > 1 ? "s" : "") + ", net " + netLabel) : "cleared"),
@@ -3146,7 +3146,7 @@
         return prev.map(function(p) {
           if (p.id !== row.projectId) return p;
           var updated = Object.assign({}, p, { schedule: window.LTP_signOffDay(p.schedule || [], row.crewId, row.date, actuals, svcsFor(services, clientRates, p), mins, now, user) });
-          var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+          var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
             type: "saved", user: user,
             message: "Day signed off (" + stateLabel + "): " + crewLabel(row.crewId) + " · " + fmt(row.date) + " → " + fmtMoney(total),
             changes: [{ cat: "Day Signed Off", detail: crewLabel(row.crewId) + " " + fmt(row.date) + " " + stateLabel + " → " + fmtMoney(total) }] };
@@ -3179,7 +3179,7 @@
         return prev.map(function(p) {
           if (p.id !== row.projectId) return p;
           var updated = Object.assign({}, p, { fixedPositions: window.LTP_completeFixedPosition(p.fixedPositions || [], row.posId, amt, now, user) });
-          var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+          var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
             type: "saved", user: user,
             message: "Flat-rate position completed: " + who + " \u2192 " + fmtMoney(total),
             changes: [{ cat: "Flat-rate Position Completed", detail: who + " \u2192 " + fmtMoney(total) + " (" + when + ")" }] };
@@ -3223,7 +3223,7 @@
           var updated = row.kind === "flat"
             ? Object.assign({}, p, { fixedPositions: window.LTP_uncompleteFixedPosition(p.fixedPositions || [], row.posId) })
             : Object.assign({}, p, { schedule: window.LTP_unsignDay(p.schedule || [], row.crewId, row.date) });
-          var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+          var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
             type: "saved", user: (window.LTP_CURRENT_USER || "User"),
             message: "Sign-off undone: " + crewLabel(row.crewId) + " · " + fmt(row.date) + " (was " + fmtMoney(row.payable || 0) + ")",
             changes: [{ cat: "Sign-off Undone", detail: crewLabel(row.crewId) + " " + fmt(row.date) + " back to pending" }] };
@@ -3246,7 +3246,7 @@
           var updated = row.kind === "flat"
             ? Object.assign({}, p, { fixedPositions: window.LTP_stampFixedPay(p.fixedPositions || [], row.crewId, now, [row.posId]) })
             : Object.assign({}, p, { schedule: window.LTP_stampPay(p.schedule, row.crewId, svcsFor(services, clientRates, p), mins, now, [row.date]) });
-          var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+          var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
             type: "saved", user: (window.LTP_CURRENT_USER || "User"),
             message: "Pay " + (wasLocked ? "re-locked" : "locked") + ": " + crewLabel(row.crewId) + " · " + fmt(row.date) + " → " + fmtMoney(newTotal),
             changes: [{ cat: "Pay Locked", detail: crewLabel(row.crewId) + " " + fmt(row.date) + " → " + fmtMoney(newTotal) }] };
@@ -3955,7 +3955,7 @@
       if (r.silent) return h("div", { style: { fontSize: "10px", color: B.textMut } }, "Booked directly", r.respondedAt && h("div", { style: { fontSize: "9px" } }, timeAgo(r.respondedAt)));
       if (!r.sentAt) return h("div", { style: { fontSize: "10px", color: B.textMut } }, "—");
       var stale = r.status === "pending" && daysSince(r.sentAt) >= 3;
-      return h("div", { title: new Date(r.sentAt).toLocaleString() },
+      return h("div", { title: new Date(r.sentAt).toLocaleString("en-US", { timeZone: window.LTP_BUSINESS_TZ }) },
         h("div", { style: { fontSize: "10px", color: stale ? B.warn : B.textSec, fontWeight: stale ? 700 : 500 } }, timeAgo(r.sentAt)),
         stale && h("div", { style: { fontSize: "9px", color: B.warn } }, "no reply yet"),
         r.respondedAt && r.status !== "pending" && h("div", { style: { fontSize: "9px", color: B.textMut } }, (r.status === "declined" ? "declined " : "accepted ") + timeAgo(r.respondedAt)));

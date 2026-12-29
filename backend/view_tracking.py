@@ -55,6 +55,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend import models
+from backend.business_time import business_tz
 from backend.rate_limit import _client_ip
 
 
@@ -130,11 +131,16 @@ def _recent_email_sent(activity: list | None, now: datetime) -> bool:
             continue
         try:
             ts = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M")
-            ts = ts.replace(tzinfo=timezone.utc)
         except (TypeError, ValueError):
             continue
-        if ts >= cutoff:
-            return True
+        # Entries are stamped on the business's clock. fold covers the hour
+        # that happens twice when daylight saving ends. The upper bound skips
+        # entries from before that change, which were stamped in UTC and would
+        # read as hours in the future.
+        for fold in (0, 1):
+            moment = ts.replace(tzinfo=business_tz(), fold=fold)
+            if cutoff <= moment.astimezone(timezone.utc) <= now + timedelta(minutes=1):
+                return True
     return False
 
 

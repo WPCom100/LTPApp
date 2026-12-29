@@ -61,6 +61,7 @@ global.React = {
 global.window = { LTP_THEME: {}, LTP_STATUS_COLORS: {} };
 global.document = undefined;
 
+(0, eval)(fs.readFileSync(path.join(root, "components/domain-util.js"), "utf8")); // the business clock and day arithmetic
 (0, eval)(fs.readFileSync(path.join(root, "components/ui.js"), "utf8"));
 
 const DateField = window.LTPDateField;
@@ -120,7 +121,7 @@ function mount(initialValue, Component, extra) {
     foot: function (label) { find(el, function (n) { return n.type === "button" && n.children && n.children[0] === label; }).props.onClick(); },
   };
 }
-function localToday() { const n = new Date(); return window.LTP_isoFromParts(n.getFullYear(), n.getMonth(), n.getDate()); }
+function localToday() { return window.LTP_todayISO(); }
 
 // ── Calendar arithmetic ────────────────────────────────────────────────────
 eq("US format", window.LTP_formatDateUS("2026-09-05"), "09/05/2026");

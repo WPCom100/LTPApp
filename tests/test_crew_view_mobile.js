@@ -97,6 +97,7 @@ global.window = {
   addEventListener() {}, removeEventListener() {},
 };
 global.document = {
+  addEventListener() {},
   getElementById() { return null; },
   createElement() { return { style: {}, setAttribute() {} }; },
   head: { appendChild() {} },
@@ -105,6 +106,9 @@ global.document = {
 let PAYLOAD = null;
 global.fetch = function () { return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(PAYLOAD), text: () => Promise.resolve("") }); };
 
+const stubs = Object.assign({}, global.window);
+(0, eval)(fs.readFileSync(path.join(ROOT, "components", "domain-util.js"), "utf8")); // the business clock
+Object.assign(global.window, stubs); // only the clock is real; the stubs above stay
 (0, eval)(fs.readFileSync(path.join(ROOT, "modules", "crew-view.js"), "utf8"));
 const CrewView = global.window.LTPCrewView;
 ok("crew-view.js exposes window.LTPCrewView", typeof CrewView === "function");

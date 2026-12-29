@@ -35,6 +35,7 @@ _db_path = os.path.join(_root, "_test_commit3.db")
 if os.path.exists(_db_path):
     os.remove(_db_path)
 
+from backend.business_time import to_business
 from backend import models, view_tracking  # noqa: E402
 from backend.routes.view import (  # noqa: E402
     _stamp_tracked_open, _bump_recipient_open, _bump_recipient_pdf,
@@ -130,11 +131,12 @@ def test_bot_ua_regex_real_strings():
 def test_recent_email_sent():
     print("test_recent_email_sent")
     now = datetime(2026, 6, 19, 14, 30, 0, tzinfo=timezone.utc)
+    # Entries are stamped in Central time: 14:30 UTC is 9:30 AM in June.
     # email_sent 30s ago — within 60s window → True
     activity = [{
         "type": "email_sent",
         "date": "2026-06-19",
-        "time": "14:30",  # current minute
+        "time": "09:30",  # current minute
     }]
     _check("entry in current minute → True",
            view_tracking._recent_email_sent(activity, now))
@@ -142,7 +144,7 @@ def test_recent_email_sent():
     activity = [{
         "type": "email_sent",
         "date": "2026-06-19",
-        "time": "14:25",  # 5 minutes ago
+        "time": "09:25",  # 5 minutes ago
     }]
     _check("entry 5min ago → False",
            not view_tracking._recent_email_sent(activity, now))
@@ -156,7 +158,7 @@ def test_recent_email_sent():
     activity = [{
         "type": "client_accepted",
         "date": "2026-06-19",
-        "time": "14:30",
+        "time": "09:30",
     }]
     _check("client_accepted in current minute → False",
            not view_tracking._recent_email_sent(activity, now))
@@ -165,10 +167,23 @@ def test_recent_email_sent():
     activity = [
         {"type": "email_sent"},  # no date
         "not a dict",
-        {"type": "email_sent", "date": "BAD-DATE", "time": "14:30"},
+        {"type": "email_sent", "date": "BAD-DATE", "time": "09:30"},
     ]
     _check("malformed entries don't crash",
            not view_tracking._recent_email_sent(activity, now))
+
+    # An entry from before stamps were Central (written in UTC) reads as hours
+    # ahead; it must not look recent.
+    activity = [{"type": "email_sent", "date": "2026-06-19", "time": "14:30"}]
+    _check("old UTC entry → False",
+           not view_tracking._recent_email_sent(activity, now))
+
+    # The 1 AM hour that happens twice when daylight saving ends: 1:30 AM
+    # standard time is the second one.
+    now = datetime(2026, 11, 1, 7, 30, 20, tzinfo=timezone.utc)
+    activity = [{"type": "email_sent", "date": "2026-11-01", "time": "01:30"}]
+    _check("repeated hour → True",
+           view_tracking._recent_email_sent(activity, now))
 
 
 def test_debounce_logic():
@@ -249,8 +264,8 @@ def test_should_log_view_all_gates():
     # Step 6: recent email_sent
     args = dict(base_args, debounce_seen={},
                 entity_activity=[{"type": "email_sent",
-                                  "date": now.strftime("%Y-%m-%d"),
-                                  "time": now.strftime("%H:%M")}])
+                                  "date": to_business(now).strftime("%Y-%m-%d"),
+                                  "time": to_business(now).strftime("%H:%M")}])
     _check("recent email_sent → False", not view_tracking.should_log_view(**args))
 
 

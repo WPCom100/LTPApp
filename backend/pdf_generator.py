@@ -35,6 +35,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.utils import ImageReader
 
+from backend.business_time import business_today
 from backend.doc_units import line_detail, qty_label
 
 
@@ -302,7 +303,7 @@ def _doc_ref(kind, entity):
     else:
         prefix = "Q"
         date_field = entity.get("createdDate") or entity.get("sentDate") or ""
-    year = date_field[:4] if (isinstance(date_field, str) and len(date_field) >= 4) else str(datetime.now().year)
+    year = date_field[:4] if (isinstance(date_field, str) and len(date_field) >= 4) else business_today()[:4]
     eid = entity.get("id") or 0
     return f"{prefix}-{year}-{eid:03d}"
 

@@ -20,7 +20,7 @@ non-guessable URL.
 import asyncio
 import io
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
@@ -59,7 +59,7 @@ def _append_pdf_activity_entry(entity_row, user, token, filename):
     return append_activity(
         entity_row, id_prefix="pdf-", type_="pdf_generated",
         user=user.name, user_id=user.id, message="PDF generated",
-        now=datetime.now(), pdfToken=token, pdfFilename=filename,
+        now=datetime.now(timezone.utc), pdfToken=token, pdfFilename=filename,
     )
 
 

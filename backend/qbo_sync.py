@@ -58,6 +58,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from backend import crypto, models, quickbooks
 from backend.activity import append_activity
+from backend.business_time import business_today
 from backend.payouts import js_round2
 from backend.quickbooks import (
     QboApiError,
@@ -1013,7 +1014,7 @@ async def _resolve_line_item_id(conn, db, line, *, client_id, client_secret, rep
 
 def _invoice_ref(invoice: models.Invoice) -> str:
     """Mirror theme.js LTP_INVOICE_REF: INV-YYYY-NNN (year from invoice_date)."""
-    year = (invoice.invoice_date or "")[:4] or str(datetime.now(timezone.utc).year)
+    year = (invoice.invoice_date or "")[:4] or business_today()[:4]
     return f"INV-{year}-{str(invoice.id or 0).zfill(3)}"
 
 
