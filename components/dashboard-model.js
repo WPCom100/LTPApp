@@ -555,8 +555,18 @@
     return ((qbo && qbo.priorYears) || []).filter(function(p) { return p && p.year === year; })[0] || null;
   }
 
-  // The table beside the chart, for "month" | "quarter" | "year": the period so
-  // far against the same days one year earlier.
+  function spanHead(from, last, d, y) {
+    return MONTHS[from] + " 1\u2013" + (from === last ? "" : MONTHS[last] + " ") + d + ", " + y;
+  }
+  function lastDayOfMonth(y, m) { return new Date(y, m + 1, 0, 12).getDate(); }
+
+  // The table beside the chart, for "month" | "quarter" | "year". Month and
+  // quarter set the period so far against the same days one year earlier. The
+  // year view sets the year so far against ALL of last year: the books are
+  // closed with entries dated on the last days of December (depreciation,
+  // officers' pay), so "last year to this day" is not a figure anyone
+  // recognises, and the whole year is the one QuickBooks' annual report shows.
+  // `prevHead` says which it is, so the column never passes one off as the other.
   function plPeriod(qbo, period) {
     var asOf = (qbo && qbo.asOf) || "";
     if (!isISO(asOf)) return null;
@@ -564,7 +574,9 @@
     var from = period === "year" ? 0 : (period === "quarter" ? last - (last % 3) : last);
     var cur = plOf(monthsFrom(qbo.months, from, last));
     var py = priorYear(qbo, p.y - 1);
-    var prev = py ? plOf(monthsFrom(py.months, from, last)) : null;
+    var whole = period === "year" && py && Array.isArray(py.fullMonths);
+    var prev = !py ? null : (whole ? plOf(py.fullMonths) : plOf(monthsFrom(py.months, from, last)));
+    var prevHead = !py ? "" : (whole ? String(py.year) : spanHead(from, last, parts(isISO(py.asOf) ? py.asOf : asOf).d, py.year));
     var rows = {};
     PL_KEYS.forEach(function(k) {
       var c = cur[k], v = prev ? prev[k] : null;
@@ -572,25 +584,33 @@
       rows[k] = { cur: c, prev: v, change: prev ? c - v : null,
         pct: ch ? (ch.up ? (ch.pct === 0 ? "" : "+") : "\u2212") + ch.pct + "%" : "" };
     });
-    return { period: period, from: from, to: last, year: p.y, prevYear: py ? py.year : null,
-      head: MONTHS[from] + " 1\u2013" + (from === last ? "" : MONTHS[last] + " ") + p.d + ", " + p.y, rows: rows };
+    return { period: period, from: from, to: last, year: p.y, prevYear: py ? py.year : null, prevHead: prevHead, prevWhole: !!whole,
+      head: spanHead(from, last, p.d, p.y), rows: rows };
   }
 
-  // The two headline figures and their year lines: this month's income so far
-  // and this year's net profit so far, each against every earlier year held.
+  // The two headline figures and their year lines. Income is this month so far
+  // against the same days of every earlier year held: a line says
+  // "2025, to Dec 29" until the month is complete, so it is never read as the
+  // whole month. Net profit is this year so far against each WHOLE earlier
+  // year, as the year view of the table does, so the two agree and both match
+  // QuickBooks' annual report; a year whose whole figure did not arrive falls
+  // back to the same days and says so in its label.
   function headline(qbo) {
     var asOf = (qbo && qbo.asOf) || "";
     if (!isISO(asOf)) return null;
     var p = parts(asOf);
-    function build(from, key) {
+    var monthDone = p.d === lastDayOfMonth(p.y, p.m), yearDone = monthDone && p.m === 11;
+    var upTo = ", to " + MONTHS[p.m] + " " + p.d;
+    function build(from, key, done, whole) {
       var cur = plOf(monthsFrom(qbo.months, from, p.m))[key];
       var years = ((qbo.priorYears) || []).slice().sort(function(a, b) { return b.year - a.year; }).map(function(py) {
-        return { year: py.year, value: plOf(monthsFrom(py.months, from, p.m))[key] };
+        if (whole && Array.isArray(py.fullMonths)) return { year: py.year, label: String(py.year), value: plOf(py.fullMonths)[key] };
+        return { year: py.year, label: py.year + (done ? "" : upTo), value: plOf(monthsFrom(py.months, from, p.m))[key] };
       });
       var last = years.filter(function(y) { return y.year === p.y - 1; })[0];
       return { value: cur, change: last ? change(cur, last.value) : null, years: years };
     }
-    return { income: build(p.m, "income"), net: build(0, "net") };
+    return { income: build(p.m, "income", monthDone), net: build(0, "net", yearDone, true) };
   }
 
   // A round axis: four equal steps that reach `max`, the step one of

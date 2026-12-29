@@ -228,13 +228,16 @@
     function half(label, part, first) {
       var ch = part.change, col = ch ? (ch.up ? B.success : B.danger) : B.textSec;
       return h("div", { style: Object.assign({ flex: "1 1 0", minWidth: 0, boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 6 },
-        first ? { paddingRight: ph ? 14 : 20 } : { borderLeft: "1px solid " + B.border, paddingLeft: ph ? 14 : 20 }) },
+        // Side by side on the desktop; one above the other on a phone, where
+        // half the card is too narrow for "2025, to Dec 29" and its amount.
+        ph ? (first ? { paddingBottom: 14 } : { borderTop: "1px solid " + B.border, paddingTop: 14 })
+           : (first ? { paddingRight: 20 } : { borderLeft: "1px solid " + B.border, paddingLeft: 20 })) },
         statLabel(label), statValue(D.money(part.value), ph),
         ch && h("div", { style: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: "14px", fontWeight: 700, color: col } },
           Icon(ch.up ? "up" : "down", col, 15), h("span", { className: "ltp-dash-sr" }, ch.up ? "Up " : "Down "), ch.text + " YoY"),
-        part.years.map(function(y) { return statLine(String(y.year), D.money(y.value), false, y.year); }));
+        part.years.map(function(y) { return statLine(y.label, D.money(y.value), false, y.year, true); }));
     }
-    return h("div", { style: statBox(ph, { gridColumn: "span 2", display: "flex" }) },
+    return h("div", { style: statBox(ph, { gridColumn: "span 2", display: "flex", flexDirection: ph ? "column" : "row" }) },
       half("Income this month", hl.income, true), half("Net profit this year", hl.net, false));
   }
   function Notice(ph, title, text, action) {
@@ -337,7 +340,9 @@
   // ── Profit & loss ────────────────────────────────────────────────────────
   var PL_ROWS = [["Income", "income", false], ["Direct job costs", "direct", false], ["Gross profit", "gross", true], ["Overhead", "overhead", false], ["Other, net", "other", false]];
 
-  // The period so far against the same days last year. On the desktop its
+  // The period so far against last year: the same days for a month or a
+  // quarter, the whole year for the year view (see LTP_DASH.plPeriod; the
+  // column heading says which). On the desktop its
   // heading rule sits level with the chart's top gridline beside it: the
   // heading row is 45px tall including its 1px rule, and the chart's title row
   // is 30px plus a 14px gap (see PLChart).
@@ -368,8 +373,8 @@
     });
     var net = pl.rows.net, total = { borderTop: totalRule, borderBottom: "none", padding: "12px 0 0 10px", fontSize: "16px" };
     return h("table", { style: { width: "100%", borderCollapse: "separate", borderSpacing: 0, tableLayout: "fixed" } },
-      h("caption", { className: "ltp-dash-sr" }, "Profit and loss, " + pl.head + (compare ? ", against the same days in " + pl.prevYear : "")),
-      h("thead", null, h("tr", null, th("\u00a0", cols[0], "left"), th(pl.head, cols[1]), compare && th(String(pl.prevYear), cols[2]), showChange && th("Change", cols[3]))),
+      h("caption", { className: "ltp-dash-sr" }, "Profit and loss, " + pl.head + (compare ? ", against " + (pl.prevWhole ? "all of " + pl.prevYear : pl.prevHead) : "")),
+      h("thead", null, h("tr", null, th("\u00a0", cols[0], "left"), th(pl.head, cols[1]), compare && th(pl.prevHead, cols[2]), showChange && th("Change", cols[3]))),
       h("tbody", null, body),
       h("tfoot", null, h("tr", null,
         h("th", { scope: "row", style: { borderTop: totalRule, padding: "12px 0 0", textAlign: "left", fontSize: "16px", fontWeight: 700, color: B.text } }, "Net profit"),
