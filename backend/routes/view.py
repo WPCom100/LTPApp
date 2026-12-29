@@ -48,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend import livesync, models, rental_bookings, view_tracking, webpush
 from backend.activity import append_activity
+from backend.business_time import business_date
 from backend.auth_deps import get_optional_user
 from backend.database import get_db
 from backend.pdf_generator import doc_ref, generate_pdf
@@ -314,13 +315,13 @@ async def _notify_doc_viewed(db, kind: str, row, recipient) -> None:
             ref = doc_ref("invoice", {
                 "id": row.id,
                 "invoiceDate": getattr(row, "invoice_date", "") or "",
-                "createdDate": row.created_at.isoformat() if getattr(row, "created_at", None) else "",
+                "createdDate": business_date(getattr(row, "created_at", None)),
             })
             url = f"/#/invoices/{row.id}"
         else:
             ref = doc_ref("quote", {
                 "id": row.id,
-                "createdDate": row.created_at.isoformat() if getattr(row, "created_at", None) else "",
+                "createdDate": business_date(getattr(row, "created_at", None)),
                 "sentDate": getattr(row, "sent_date", "") or "",
             })
             url = f"/#/quotes/{row.id}"
@@ -495,7 +496,7 @@ async def _notify_quote_response(db, row, decision: str, client_name: str, comme
     try:
         ref = doc_ref("quote", {
             "id": row.id,
-            "createdDate": row.created_at.isoformat() if getattr(row, "created_at", None) else "",
+            "createdDate": business_date(getattr(row, "created_at", None)),
             "sentDate": row.sent_date or "",
         })
         name = await doc_display_name(db, row)
@@ -567,7 +568,7 @@ async def post_accept(token: str, body: dict, request: Request, db: AsyncSession
         )
 
     # Append activity + flip status
-    now = datetime.now()
+    now = datetime.now(timezone.utc)
     ip, ua = view_tracking.extract_client_meta(request)
     entry = append_activity(
         row, id_prefix="ca-", type_="client_accepted", user=client_name,
@@ -621,7 +622,7 @@ async def post_decline(token: str, body: dict, request: Request, db: AsyncSessio
             detail={"status": row.status, "message": f"quote is already {row.status}"},
         )
 
-    now = datetime.now()
+    now = datetime.now(timezone.utc)
     ip, ua = view_tracking.extract_client_meta(request)
     entry = append_activity(
         row, id_prefix="cd-", type_="client_declined", user=client_name,

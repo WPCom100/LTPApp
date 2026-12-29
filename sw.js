@@ -461,7 +461,12 @@
 // v131: Projects: the Ended status, Mark Complete / Reopen on the project screen,
 // and a note on the form that statuses move themselves. crm-projects.js,
 // crm-companies.js, domain-util.js, theme.js, data/settings.js.
-var CACHE_VERSION = 'ltp-shell-v131';
+// v132: every date and time of day is Central, whatever zone the device is in
+// (LTP_businessTime, LTP_todayISO, LTP_nowTime and LTP_isoAddDays in
+// domain-util.js); due dates and quote expirations no longer slip a day in the
+// evening or across a daylight saving change. domain-util.js, domain-docs.js,
+// domain-flows.js, the screens that stamp or read "today", the crew pages.
+var CACHE_VERSION = 'ltp-shell-v132';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',

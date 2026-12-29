@@ -15,6 +15,8 @@ import json
 import os
 import shutil
 
+from backend.business_time import business_tz
+
 _RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.js")
 _TIMEOUT_S = 30
 
@@ -41,7 +43,7 @@ async def run(op: str, payload: dict, globals_: dict | None = None) -> dict:
     env = dict(os.environ)
     # The screens stamp history times with the browser's clock; the business
     # runs on Central time.
-    env["TZ"] = os.environ.get("LTP_BUSINESS_TZ", "America/Chicago")
+    env["TZ"] = business_tz().key
     proc = await asyncio.create_subprocess_exec(
         exe, _RUNNER,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,

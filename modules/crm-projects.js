@@ -62,7 +62,7 @@
     var initTab = ctx.projectOpenTab || "overview";
     var [projTab, setProjTab] = useState(initTab);
     React.useEffect(function() { if (ctx.projectOpenTab) setProjTab(ctx.projectOpenTab); }, [ctx.projectOpenTab]);
-    var today = new Date().toISOString().split("T")[0];
+    var today = window.LTP_todayISO();
     var upcomingMeetings = project.meetings.filter(function(m) { return m.date >= today; }).sort(function(a, b) { return a.date > b.date ? 1 : -1; }).slice(0, 3);
     var recentNotes = project.notes.slice().sort(function(a, b) { return b.date > a.date ? 1 : -1; }).slice(0, 3);
     var upcomingSched = project.schedule.filter(function(s) { return s.date >= today; }).sort(function(a, b) { return (a.date + " " + (a.time || "")) > (b.date + " " + (b.time || "")) ? 1 : -1; }).slice(0, 5);

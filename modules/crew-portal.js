@@ -61,10 +61,6 @@
     var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
     return isNaN(d.getTime()) ? null : d;
   }
-  function todayLocalISO() {
-    var d = new Date();
-    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
-  }
   function ordinal(day) {
     return (day >= 11 && day <= 13) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[day % 10] || "th");
   }
@@ -98,8 +94,8 @@
   }
   function fmtStamp(iso) {
     if (!iso) return "";
-    var parts = String(iso).split("T");
-    return [fmtDateShort(parts[0]), parts[1] ? fmtTime(parts[1].slice(0, 5)) : ""].filter(Boolean).join(" · ");
+    var t = window.LTP_businessTime(iso);
+    return t ? fmtDateShort(t.date) + " · " + fmtTime(t.time) : "";
   }
   function fmtMoney(n) {
     return "$" + (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -546,7 +542,7 @@
   function Portal(props) {
     var user = props.user, route = props.route, isMobile = props.isMobile;
     var tab = TABS.some(function(t) { return t.id === route.sub; }) ? route.sub : "overview";
-    var today = todayLocalISO();
+    var today = window.LTP_todayISO();
     var dataState = useState(null), data = dataState[0], setData = dataState[1];
     var errState = useState(null), loadErr = errState[0], setLoadErr = errState[1];
     var toastState = useState(null), toast = toastState[0], setToast = toastState[1];
@@ -588,7 +584,7 @@
     }
 
     var first = user.firstName || (user.name || "").split(" ")[0] || "";
-    var hr = new Date().getHours();
+    var hr = parseInt(window.LTP_nowTime(), 10);
     var greeting = hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
 
     var tabStrip = h("div", { role: "tablist", style: { display: "flex", gap: 4, marginTop: 22, borderBottom: "1px solid " + HAIR } },

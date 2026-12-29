@@ -467,7 +467,6 @@
     if (dt.getFullYear() !== y || dt.getMonth() !== mo || dt.getDate() !== d) return null;
     return { y: y, m: mo, d: d };
   }
-  window.LTP_isoAddDays = function(iso, n) { var p = isoParts(iso); return p ? window.LTP_isoFromParts(p.y, p.m, p.d + n) : ""; };
   window.LTP_formatDateUS = function(iso) { var p = isoParts(iso); return p ? pad2(p.m + 1) + "/" + pad2(p.d) + "/" + p.y : ""; };
   // Typed text → ISO; "" for an emptied field (a deliberate clear); null when
   // it is not a date. Two-digit years are 20xx; month/day alone is `refYear`
@@ -483,7 +482,7 @@
       m = /^(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2}|\d{4}))?$/.exec(t);
       if (!m) return null;
       mo = +m[1]; d = +m[2];
-      y = m[3] == null ? (refYear || new Date().getFullYear()) : (m[3].length === 2 ? 2000 + (+m[3]) : +m[3]);
+      y = m[3] == null ? (refYear || window.LTP_todayDate().getFullYear()) : (m[3].length === 2 ? 2000 + (+m[3]) : +m[3]);
     }
     if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900 || y > 2200) return null;
     var iso = window.LTP_isoFromParts(y, mo - 1, d);
@@ -499,7 +498,6 @@
     }
     return cells;
   };
-  function localTodayIso() { var n = new Date(); return window.LTP_isoFromParts(n.getFullYear(), n.getMonth(), n.getDate()); }
   function monthLabel(y, m) { return new Date(y, m, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }); }
   function dayAria(iso) { var p = isoParts(iso); return p ? new Date(p.y, p.m, p.d).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) : iso; }
 
@@ -511,7 +509,7 @@
     var cursorPair = useState(null), cursor = cursorPair[0], setCursor = cursorPair[1]; // keyboard-highlighted day
     var rectPair = useState(null), rect = rectPair[0], setRect = rectPair[1];
     var inputRef = useRef(null), panelRef = useRef(null);
-    var todayIso = localTodayIso();
+    var todayIso = window.LTP_todayISO();
 
     function publish(next) { next = next || ""; if (next !== value) props.onChange(next); }
     // Fixed coords measured from the field; the panel flips above it when

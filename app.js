@@ -317,8 +317,12 @@ function LTPSignedInApp(props) {
   useEffect(function() {
     function tick() {
       if (clockRef.current) {
-        var now = new Date();
-        clockRef.current.textContent = now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) + " \u00b7 " + now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+        // Central, like every stamp in the app; labelled only on a device whose
+        // own clock reads differently, where it would otherwise look wrong.
+        var now = new Date(), tz = window.LTP_BUSINESS_TZ;
+        var clock = now.toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+        var here = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+        clockRef.current.textContent = now.toLocaleDateString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" }) + " \u00b7 " + clock + (clock === here ? "" : " Central");
       }
     }
     tick();

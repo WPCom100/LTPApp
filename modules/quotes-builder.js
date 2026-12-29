@@ -1698,7 +1698,7 @@
           var clearedSections = (draft.status === "accepted" || draft.status === "converted")
             ? draft.sections.map(function(sec) { return Object.assign({}, sec, { items: sec.items.map(function(it) { return it.type === "note" ? it : Object.assign({}, it, { deliveredQty: 0, invoicedQty: 0 }); }) }); })
             : draft.sections;
-          var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+          var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
             type: "status", user: (window.LTP_CURRENT_USER || "User"), message: "Quote recalled to draft" + (draft.status === "accepted" || draft.status === "converted" ? " (delivery/invoiced quantities cleared)" : ""),
  changes: [{ cat: "Status", detail: draft.status + " \u2192 draft" }] };
           var recallPatch = { status: "draft", sections: clearedSections, activity: (draft.activity || []).concat([actEntry]) };
@@ -1711,7 +1711,7 @@
     }
 
     function acceptQuote() {
-      var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+      var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
         type: "status", message: "Quote accepted by client", user: (window.LTP_CURRENT_USER || "User"),
         changes: [{ cat: "Status", detail: "sent \u2192 accepted" }] };
       var updated = Object.assign({}, draft, { status: "accepted", activity: (draft.activity || []).concat([actEntry]) });
@@ -1724,7 +1724,7 @@
     // mutation drifts: fix one copy and the other keeps the old behaviour. It
     // belongs here with the other status transitions.
     function reopenQuote() {
-      var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+      var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
         type: "status", message: "Quote reopened from declined", user: (window.LTP_CURRENT_USER || "User"),
         changes: [{ cat: "Status", detail: "declined \u2192 draft" }] };
       var updated = Object.assign({}, draft, { status: "draft", activity: (draft.activity || []).concat([actEntry]) });
@@ -1735,7 +1735,7 @@
     function declineQuote() {
       setDlg({ title: "Decline Quote", message: "Mark this quote as declined? You can reopen it later if needed.", variant: "danger", confirmLabel: "Mark Declined",
         onConfirm: function() {
-          var actEntry = { id: genId("act"), date: todayISO(), time: new Date().toTimeString().substring(0, 5),
+          var actEntry = { id: genId("act"), date: todayISO(), time: window.LTP_nowTime(),
             type: "status", message: "Quote declined by client", user: (window.LTP_CURRENT_USER || "User"),
             changes: [{ cat: "Status", detail: draft.status + " \u2192 declined" }] };
           var updated = Object.assign({}, draft, { status: "declined", activity: (draft.activity || []).concat([actEntry]) });
@@ -1917,9 +1917,7 @@
     // field off, so "30 days" lands back on the workspace default.
     var expiryFromDate = draft.sentDate || todayISO();
     function expiryAfter(days) {
-      var d = new Date(expiryFromDate);
-      d.setDate(d.getDate() + days);
-      return d.toISOString().substring(0, 10);
+      return window.LTP_isoAddDays(expiryFromDate, days);
     }
     // Quote-level dates (project dates or custom dates) — used as default for all sections
     var quoteDates = selectedProject

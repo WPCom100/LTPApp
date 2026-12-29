@@ -47,7 +47,7 @@
           var noteId = Date.now();
           ctx.setProjects(function(prev) { return prev.map(function(p) {
             if (p.id !== projectId) return p;
-            var newNotes = p.notes.concat([{ id: noteId, date: new Date().toISOString().split("T")[0], author: author, text: text, linkedMeetingId: linkedMeetingId }]);
+            var newNotes = p.notes.concat([{ id: noteId, date: window.LTP_todayISO(), author: author, text: text, linkedMeetingId: linkedMeetingId }]);
             var newMeetings = linkedMeetingId ? p.meetings.map(function(m) { return m.id === linkedMeetingId ? Object.assign({}, m, { linkedNoteIds: (m.linkedNoteIds || []).concat([noteId]) }) : m; }) : p.meetings;
             return Object.assign({}, p, { notes: newNotes, meetings: newMeetings });
           }); });
