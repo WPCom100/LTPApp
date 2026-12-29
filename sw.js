@@ -479,7 +479,13 @@
 // dismiss), and QuickBooks reports: profit & loss by month, income by type,
 // top clients. #/invoices/new?project=<id> starts an invoice for a project.
 // dashboard-model.js (new), dashboard.js, invoices.js, app.js, index.html.
-var CACHE_VERSION = 'ltp-shell-v134';
+// v135: the dashboard's profit & loss Year view compares with ALL of last
+// year (it matches QuickBooks' annual report; "last year to this day" left out
+// the year-end entries). Month and Quarter head their last-year column with
+// its dates. On the profit card, net profit this year compares with each whole
+// earlier year too; income this month keeps the same days ("2025, to Dec 29").
+// dashboard-model.js, dashboard.js.
+var CACHE_VERSION = 'ltp-shell-v135';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',
