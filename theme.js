@@ -94,6 +94,7 @@ window.LTP_deptColor = function(dept) {
     service: b(GREEN),
     "full-production": b(ORANGE),
     "in-progress": b(AMBER),
+    ended: b(ORANGE),
     upcoming: b(BLUE),
   };
 })();

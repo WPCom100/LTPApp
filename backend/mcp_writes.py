@@ -603,8 +603,8 @@ async def tool_update_project(args, grant, user):
     patch = _project_patch(args)
     if not patch:
         raise WriteError("Nothing to change: give at least one field.")
-    if "status" in patch and patch["status"] not in ("upcoming", "in-progress", "completed"):
-        raise WriteError("status must be upcoming, in-progress or completed.")
+    if "status" in patch and patch["status"] not in ("upcoming", "in-progress", "ended", "completed"):
+        raise WriteError("status must be upcoming, in-progress, ended or completed.")
     dry = _dry(args)
 
     async def go(ctx: _Ctx):
@@ -1707,10 +1707,11 @@ WRITE_TOOLS = {
     }),
     "update_project": (tool_update_project, {
         "title": "Update a project",
-        "description": "Change a project's details, status or dates. Refuses dates that would leave scheduled days "
+        "description": "Change a project's details, status or dates. Status also moves itself: in-progress on the "
+                       "start date, ended after the end date, completed once ended and fully invoiced. Refuses dates that would leave scheduled days "
                        "outside the project, and reports quotes priced on the old dates.",
         "inputSchema": _schema({"project_id": _INT, **_PROJECT,
-                                "status": {"type": "string", "enum": ["upcoming", "in-progress", "completed"]}},
+                                "status": {"type": "string", "enum": ["upcoming", "in-progress", "ended", "completed"]}},
                                ["project_id"]),
     }),
     "edit_schedule": (tool_edit_schedule, {

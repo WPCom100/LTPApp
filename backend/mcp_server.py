@@ -652,7 +652,7 @@ TOOLS = {
         "description": "Jobs (events) newest first, with client, category, status, dates and venue. "
                        "Filter by status, date overlap or text.",
         "inputSchema": _schema({
-            "status": {"type": "string", "enum": ["upcoming", "in-progress", "completed", "cancelled"]},
+            "status": {"type": "string", "enum": ["upcoming", "in-progress", "ended", "completed", "cancelled"]},
             "start_date": _DATE, "end_date": _DATE, "search": _SEARCH,
             "include_internal": {"type": "boolean", "description": "Include internal shifts (warehouse/prep days)."},
             "limit": _LIMIT,

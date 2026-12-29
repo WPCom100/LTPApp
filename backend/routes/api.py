@@ -11,12 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 from sqlalchemy.orm import undefer
 from backend.database import async_session, get_db
-from backend import crew_integrity, livesync, models, payouts, rental_bookings
+from backend import crew_integrity, livesync, models, payouts, project_status, rental_bookings
 from backend.auth_deps import load_session_user, require_session, require_admin
 from backend.sanitize import email_html
 from backend.validators import validate
 from backend.email_validate import parse_recipients, RecipientError
 from backend.email_compose import _app_origin
+from backend.routes._shared import doc_project_ids
 from backend.routes.auth import _fetch_and_cache_photo
 
 
@@ -80,6 +81,9 @@ _READONLY_COLS = {
     # receipt send path; the client must never set these via a CRUD PUT.
     "qb_balance", "receipt_email_status", "receipt_email_sent_at",
     "share_token",
+    # Set by the server when a completed project is reopened
+    # (backend/project_status.py).
+    "completion_hold",
 }
 
 
@@ -493,6 +497,20 @@ async def _remember_venue(db: AsyncSession, row, before: dict | None) -> bool:
     return changed
 
 
+async def _settle_projects(db: AsyncSession, model_cls, row, also=()) -> None:
+    """Apply any project status move this write made due: to the project itself,
+    or to the projects a quote / invoice bills (`also`: the ones it billed
+    before). See backend/project_status.py."""
+    if model_cls is models.Project:
+        ids = [row.id]
+    elif model_cls in (models.Quote, models.Invoice):
+        ids = [*doc_project_ids(row), *also]
+    else:
+        return
+    if await project_status.settle(db, ids):
+        livesync.mark_dirty(db, "projects")
+
+
 def _crud_routes(router, path, model_cls, has_activity: bool):
     """Generate GET all, GET by id, POST, PUT, DELETE for a model.
 
@@ -577,6 +595,7 @@ def _crud_routes(router, path, model_cls, has_activity: bool):
                 db, "quote" if model_cls is models.Quote else "invoice", row)
             if any(r.values()):
                 livesync.mark_dirty(db, "allocations")
+        await _settle_projects(db, model_cls, row)
         await db.refresh(row)
         livesync.mark_dirty(db, path)
         return _row_to_dict(row)
@@ -717,6 +736,9 @@ def _crud_routes(router, path, model_cls, has_activity: bool):
         tracks_tax = model_cls in (models.Quote, models.Invoice)
         tax_inputs_before = _tax_inputs_fingerprint(row) if tracks_tax else None
         venue_before = _venue_snapshot(row) if model_cls is models.Project else None
+        status_before = ((row.status, row.start_date, row.end_date)
+                         if model_cls is models.Project else None)
+        links_before = doc_project_ids(row) if tracks_tax else ()
         for key, val in mapped.items():
             if key != "id":
                 setattr(row, key, val)
@@ -729,6 +751,9 @@ def _crud_routes(router, path, model_cls, has_activity: bool):
             row.qb_tax_total = None
             if hasattr(row, "qb_tax_signature"):
                 row.qb_tax_signature = None
+        if status_before:
+            project_status.note_manual_change(row, status_before[0])
+            project_status.follow_dates(row, status_before)
         await db.flush()
         # Venue memory (Project only): a write that changed the project's venue
         # fields refreshes the saved venue it names — see _remember_venue.
@@ -753,6 +778,7 @@ def _crud_routes(router, path, model_cls, has_activity: bool):
                 db, "quote" if model_cls is models.Quote else "invoice", row)
             if any(r.values()):
                 livesync.mark_dirty(db, "allocations")
+        await _settle_projects(db, model_cls, row, links_before)
         await db.refresh(row)
         livesync.mark_dirty(db, path)
         return _row_to_dict(row)
@@ -808,6 +834,10 @@ def _crud_routes(router, path, model_cls, has_activity: bool):
             if any(r.values()):
                 livesync.mark_dirty(db, "allocations")
         await db.delete(row)
+        # Deleting the last draft invoice can leave a job fully billed.
+        if model_cls in (models.Quote, models.Invoice):
+            await db.flush()
+            await _settle_projects(db, model_cls, row)
         # Audit destructive ops (SECURITY_REVIEW.md L3). Deletes stay member-
         # level by design (trusted staff delete their own drafts) but are now
         # attributable in the server log: who deleted what, when.

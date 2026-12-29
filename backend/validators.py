@@ -41,7 +41,7 @@ from fastapi import HTTPException
 ENUMS = {
     "quote_status":     {"draft", "sent", "accepted", "declined", "converted"},
     "invoice_status":   {"draft", "sent", "partial", "paid", "overdue"},
-    "project_status":   {"upcoming", "in-progress", "completed", "cancelled"},
+    "project_status":   {"upcoming", "in-progress", "ended", "completed", "cancelled"},
     # Accepts BOTH the lowercase keys (status-enums.js PROJECT_CATEGORY) and the
     # human labels. The project form (theme.js LTP_PROJECT_CATS) stores the LABEL
     # as the category and only converts to a key for Badge styling
