@@ -588,26 +588,29 @@
       head: spanHead(from, last, p.d, p.y), rows: rows };
   }
 
-  // The two headline figures and their year lines: this month's income so far
-  // and this year's net profit so far, each against the same days of every
-  // earlier year held. A line says "2025, to Dec 29" until the period is
-  // complete, so it is never read as the whole month or year (which the year
-  // view of the table shows, and which can differ a great deal).
+  // The two headline figures and their year lines. Income is this month so far
+  // against the same days of every earlier year held: a line says
+  // "2025, to Dec 29" until the month is complete, so it is never read as the
+  // whole month. Net profit is this year so far against each WHOLE earlier
+  // year, as the year view of the table does, so the two agree and both match
+  // QuickBooks' annual report; a year whose whole figure did not arrive falls
+  // back to the same days and says so in its label.
   function headline(qbo) {
     var asOf = (qbo && qbo.asOf) || "";
     if (!isISO(asOf)) return null;
     var p = parts(asOf);
     var monthDone = p.d === lastDayOfMonth(p.y, p.m), yearDone = monthDone && p.m === 11;
     var upTo = ", to " + MONTHS[p.m] + " " + p.d;
-    function build(from, key, done) {
+    function build(from, key, done, whole) {
       var cur = plOf(monthsFrom(qbo.months, from, p.m))[key];
       var years = ((qbo.priorYears) || []).slice().sort(function(a, b) { return b.year - a.year; }).map(function(py) {
+        if (whole && Array.isArray(py.fullMonths)) return { year: py.year, label: String(py.year), value: plOf(py.fullMonths)[key] };
         return { year: py.year, label: py.year + (done ? "" : upTo), value: plOf(monthsFrom(py.months, from, p.m))[key] };
       });
       var last = years.filter(function(y) { return y.year === p.y - 1; })[0];
       return { value: cur, change: last ? change(cur, last.value) : null, years: years };
     }
-    return { income: build(p.m, "income", monthDone), net: build(0, "net", yearDone) };
+    return { income: build(p.m, "income", monthDone), net: build(0, "net", yearDone, true) };
   }
 
   // A round axis: four equal steps that reach `max`, the step one of

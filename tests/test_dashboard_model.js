@@ -266,7 +266,7 @@ const QBO = {
     m("2026-07", 38412, 10461, 21436, 6556), m("2026-08", 29605, 5960, 20162, 3373), m("2026-09", 28414, 10946, 29747, -21093),
     m("2026-10", 35098, 38107, 15250, -22662), m("2026-11", 90399, 17357, 13618, 59212), m("2026-12", 90737, 41754, 13058, 33380)],
   priorYears: [
-    { year: 2024, asOf: "2024-12-28", months: [m("2024-06", 1000, 0, 0, 1000), m("2024-12", 60966, 100, 100, 77509)] },
+    { year: 2024, asOf: "2024-12-28", fullMonths: [m("2024-06", 150000, 40000, 50000, 52300)], months: [m("2024-06", 1000, 0, 0, 1000), m("2024-12", 60966, 100, 100, 77509)] },
     { year: 2025, asOf: "2025-12-28", fullMonths: [m("2025-01", 297357, 89631, 143989, 64486)], months: [m("2025-01", 277357, 89631, 77747, 108240), m("2025-10", 30000, 10000, 12000, 8000), m("2025-11", 58730, 16187, 15310, 25481), m("2025-12", 44193, 33180, 13034, -2317)] },
   ],
   incomeByType: [{ name: "Service", amount: 147491 }, { name: "Production", amount: 276677 }, { name: "Discounts given", amount: -14190 }, { name: "Unused", amount: 0 }],
@@ -298,10 +298,15 @@ const QBO = {
   const hl = D.headline(QBO);
   eq("income this month, a line per earlier year, newest first", [hl.income.value, hl.income.change.text, hl.income.change.up, hl.income.years],
     [90737, "105%", true, [{ year: 2025, label: "2025, to Dec 28", value: 44193 }, { year: 2024, label: "2024, to Dec 28", value: 60966 }]]);
-  eq("net profit this year", [hl.net.value, hl.net.change.text, hl.net.change.up, hl.net.years], [78188, "44%", false, [{ year: 2025, label: "2025, to Dec 28", value: 139404 }, { year: 2024, label: "2024, to Dec 28", value: 78509 }]]);
-  const nov = D.headline({ asOf: "2026-11-30", months: QBO.months.slice(0, 11), priorYears: QBO.priorYears });
+  // Net profit compares with each WHOLE earlier year, as the year view does.
+  eq("net profit this year against whole years", [hl.net.value, hl.net.change.text, hl.net.change.up, hl.net.years], [78188, "21%", true, [{ year: 2025, label: "2025", value: 64486 }, { year: 2024, label: "2024", value: 52300 }]]);
+  eq("the card and the year view agree", [hl.net.years[0].value, hl.net.change.text], [D.plPeriod(QBO, "year").rows.net.prev, "21%"]);
+  const noWhole = Object.assign({}, QBO, { priorYears: QBO.priorYears.map((p) => ({ year: p.year, asOf: p.asOf, months: p.months })) });
+  const hs = D.headline(noWhole);
+  eq("without whole years the card says which days it has", [hs.net.change.text, hs.net.change.up, hs.net.years], ["44%", false, [{ year: 2025, label: "2025, to Dec 28", value: 139404 }, { year: 2024, label: "2024, to Dec 28", value: 78509 }]]);
+  const nov = D.headline({ asOf: "2026-11-30", months: noWhole.months.slice(0, 11), priorYears: noWhole.priorYears });
   eq("a finished month drops the 'to' from income, not from the year", [nov.income.years[0].label, nov.net.years[0].label], ["2025", "2025, to Nov 30"]);
-  const dec = D.headline(Object.assign({}, QBO, { asOf: "2026-12-31" }));
+  const dec = D.headline(Object.assign({}, noWhole, { asOf: "2026-12-31" }));
   eq("a finished year is just the year", [dec.income.years[0].label, dec.net.years[0].label], ["2025", "2025"]);
   eq("no figures: no headline", D.headline({}), null);
 }

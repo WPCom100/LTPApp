@@ -482,7 +482,8 @@
 // v135: the dashboard's profit & loss Year view compares with ALL of last
 // year (it matches QuickBooks' annual report; "last year to this day" left out
 // the year-end entries). Month and Quarter head their last-year column with
-// its dates, and the profit card's year lines say "2025, to Dec 29".
+// its dates. On the profit card, net profit this year compares with each whole
+// earlier year too; income this month keeps the same days ("2025, to Dec 29").
 // dashboard-model.js, dashboard.js.
 var CACHE_VERSION = 'ltp-shell-v135';
 

@@ -1,5 +1,5 @@
 """QuickBooks figures for the dashboard: profit and loss by month (this year, the
-same days of each earlier year the books cover, and last year whole), income by
+same days of each earlier year the books cover, and each of those years whole), income by
 account, sales by customer, cash in the bank and bills to pay.
 
 Read-only. Everything here is a GET against QuickBooks; nothing is written
@@ -345,18 +345,17 @@ async def build_dashboard(
         if not has_activity(got["months"]):
             break
         entry = {"year": int(as_of[:4]), "asOf": as_of, "months": got["months"]}
-        # Last year is also read whole. Its books are closed with entries dated
-        # at the very end of December (depreciation, officers' pay), so "2025
-        # to this day" and "2025" can be far apart, and the year view of the
-        # profit and loss shows the figure that matches QuickBooks' own annual
-        # report. One more report, so only for the year the table compares with.
-        if back == 1:
-            if as_of.endswith("-12-31"):
-                entry["fullMonths"] = got["months"]
-            else:
-                whole = await guarded(f"full{as_of[:4]}", _whole(as_of[:4]), None)
-                if whole is not None:
-                    entry["fullMonths"] = whole["months"]
+        # Each earlier year is also read whole. The books are closed with
+        # entries dated at the very end of December (depreciation, officers'
+        # pay), so "2025 to this day" and "2025" can be far apart. The year
+        # view of the profit and loss and the net-profit card compare with the
+        # whole year, the figure QuickBooks' own annual report shows.
+        if as_of.endswith("-12-31"):
+            entry["fullMonths"] = got["months"]
+        else:
+            whole = await guarded(f"full{as_of[:4]}", _whole(as_of[:4]), None)
+            if whole is not None:
+                entry["fullMonths"] = whole["months"]
         prior_years.append(entry)
     clients = await guarded("topClients", _clients, None)
     cash = await guarded("cash", _cash, None)
