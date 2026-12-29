@@ -65,6 +65,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from backend import gmail, models, qbo_sync, quickbooks, webpush
+from backend.business_time import business_date
 from backend.database import async_session
 from backend.email_compose import (
     _build_view_url, _email_brand, _fmt_iso_date, _paragraphs_to_html,
@@ -249,7 +250,7 @@ def _reconcile_paid(invoice: models.Invoice, total_amt: float, now: datetime) ->
     app shows paid-in-full and the receipt's line items render. Returns True if
     anything changed (caller stamps an activity entry once)."""
     changed = False
-    today = now.strftime("%Y-%m-%d")
+    today = business_date(now)
     if invoice.status != "paid":
         invoice.status = "paid"
         changed = True

@@ -100,10 +100,8 @@
   // respondedAt ISO → "Thu, July 3rd, 2026 · 4:32 PM"
   function fmtRespondedAt(iso) {
     if (!iso) return "";
-    var parts = String(iso).split("T");
-    var datePart = fmtDate(parts[0]);
-    var timePart = parts[1] ? fmtTime(parts[1].slice(0, 5)) : "";
-    return [datePart, timePart].filter(function(x) { return x; }).join(" · ");
+    var t = window.LTP_businessTime(iso);
+    return t ? fmtDate(t.date) + " · " + fmtTime(t.time) : "";
   }
 
   // One-time stylesheet for the three micro-moments (hover lift, success pop,

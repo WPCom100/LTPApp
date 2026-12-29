@@ -3,7 +3,7 @@ window.CalendarView = function({ projects }) {
   var B = window.LTP_THEME, h = React.createElement, useState = React.useState;
   var nav = window.LTPRouter.navigate;
 
-  var [calMonth, setCalMonth] = useState(function() { var d = new Date(); return { year: d.getFullYear(), month: d.getMonth() }; });
+  var [calMonth, setCalMonth] = useState(function() { var d = window.LTP_todayDate(); return { year: d.getFullYear(), month: d.getMonth() }; });
 
   // Only the 4 properties CalendarGrid actually reads.
   // setSelectedProjectId supports an optional tab arg, encoded in the URL so the project

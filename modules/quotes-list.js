@@ -13,7 +13,7 @@
 
   // Display reference "Q-YEAR-NNN" derived from id + createdDate
   function displayRef(q) {
-    var year = (q.createdDate || "").substring(0, 4) || String(new Date().getFullYear());
+    var year = (q.createdDate || "").substring(0, 4) || window.LTP_todayISO().substring(0, 4);
     return "Q-" + year + "-" + String(q.id).padStart(3, "0");
   }
 

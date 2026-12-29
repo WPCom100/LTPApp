@@ -44,7 +44,7 @@ window.LTP_isTierRateType = function(rt) { var t = rt || "day"; return t === "da
 
 window.LTP_INVOICE_REF = function(inv) {
   if (!inv) return "INV-?";
-  var year = (inv.invoiceDate || "").substring(0, 4) || new Date().getFullYear();
+  var year = (inv.invoiceDate || "").substring(0, 4) || window.LTP_todayISO().substring(0, 4);
   var num = String(inv.id || 0).padStart(3, "0");
   return "INV-" + year + "-" + num;
 };
@@ -134,10 +134,7 @@ window.LTP_quoteExpiry = function(quote, asOf, validityDays) {
   if (quote.expiryDate) return quote.expiryDate;
   var from = quote.sentDate || asOf || "";
   if (!from) return "";
-  var d = new Date(from);
-  if (isNaN(d.getTime())) return "";
-  d.setDate(d.getDate() + window.LTP_QUOTE_VALIDITY_DAYS(validityDays));
-  return d.toISOString().substring(0, 10);
+  return window.LTP_isoAddDays(from, window.LTP_QUOTE_VALIDITY_DAYS(validityDays));
 };
 
 // True once a quote the client could still act on has gone stale. Only "sent"
@@ -526,11 +523,10 @@ window.LTP_markQuoteConverted = function(quote, opts) {
       return s.name + " ×" + (left > 0 ? left : s.qty);
     }).join(", ") });
   }
-  var now = new Date();
   var entry = {
     id: gen("act"),
     date: o.date || window.LTP_todayISO(),
-    time: o.time || now.toTimeString().substring(0, 5),
+    time: o.time || window.LTP_nowTime(),
     type: "status",
     user: o.user || window.LTP_CURRENT_USER || "User",
     message: "Quote marked converted manually" + (stamped.length ? " — remaining items recorded as delivered and invoiced outside LTP" : ""),
@@ -1052,7 +1048,7 @@ window.LTP_QUOTE_TOTALS = function(q) {
 };
 
 window.LTP_QUOTE_REF = function(q) {
-  var year = (q.createdDate || "").substring(0, 4) || String(new Date().getFullYear());
+  var year = (q.createdDate || "").substring(0, 4) || window.LTP_todayISO().substring(0, 4);
   return "Q-" + year + "-" + String(q.id).padStart(3, "0");
 };
 

@@ -90,7 +90,7 @@
       // so on a phone each cell shows the day number + a dot per project with
       // something on it (colored by category). Tapping a day opens the Weekly
       // Schedule to that day's week. The desktop month grid below is unchanged.
-      var todayD = new Date();
+      var todayD = window.LTP_todayDate();
       var pad2 = function(n) { return String(n).padStart(2, "0"); };
       var openWeek = function(ds) { window.LTP_weeklyFocusDate = ds; window.LTPRouter.navigate("labor/schedule"); };
       return h("div", { style: { display: "flex", flexDirection: "column" } },
@@ -157,7 +157,7 @@
       h("div", { style: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gridTemplateRows: "repeat(" + numRows + ", 1fr)", gap: 2, flex: 1, overflow: "hidden" } },
         days.map(function(day, i) {
           var groups = getEventsForDay(day);
-          var td = new Date();
+          var td = window.LTP_todayDate();
           var isToday = day && year === td.getFullYear() && month === td.getMonth() && day === td.getDate();
 
           return h("div", { key: i, style: { background: day ? B.surface : "transparent", border: "1px solid " + (isToday ? B.accent : day ? B.border : "transparent"), borderRadius: "3px", padding: "3px", overflow: "hidden", display: "flex", flexDirection: "column", minHeight: 0 } },

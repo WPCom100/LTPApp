@@ -174,11 +174,8 @@
 
   function formatTime(iso) {
     try {
-      var d = new Date(iso);
-      var hh = String(d.getHours()).padStart(2, "0");
-      var mm = String(d.getMinutes()).padStart(2, "0");
-      var ss = String(d.getSeconds()).padStart(2, "0");
-      return hh + ":" + mm + ":" + ss;
+      var t = window.LTP_businessTime(iso);
+      return t.time + ":" + t.seconds;
     } catch (e) { return ""; }
   }
 

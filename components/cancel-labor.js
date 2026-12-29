@@ -186,7 +186,7 @@
                     refill: ["Role refilled", "Refilled"] }[action];
       var detail = cancelNow ? window.LTP_cancelActivityDetail(nm.crew, cancelNow)
         : (preview.positionIds.length + " open position" + (preview.positionIds.length === 1 ? "" : "s") + " added");
-      var entry = { id: window.LTP_genId("act"), date: window.LTP_todayISO(), time: now.toTimeString().substring(0, 5),
+      var entry = { id: window.LTP_genId("act"), date: window.LTP_todayISO(), time: window.LTP_nowTime(),
         type: "saved", user: meta.by,
         message: WORDS[0] + ": " + (nm.crew || "Unassigned") + " as " + nm.role + (fmtDay ? " · " + fmtDay : ""),
         changes: [{ cat: (fmtDay ? fmtDay + " — " : "") + nm.role + " " + WORDS[1], detail: detail }] };
@@ -238,9 +238,8 @@
     if (!booking) return;
     var nm = names(project, booking, services, contacts);
     var fmtDay = booking.date ? window.LTP_formatDate(booking.date) : "";
-    var now = new Date();
     var n = booking.flat ? 1 : booking.ids.length;
-    var entry = { id: window.LTP_genId("act"), date: window.LTP_todayISO(), time: now.toTimeString().substring(0, 5),
+    var entry = { id: window.LTP_genId("act"), date: window.LTP_todayISO(), time: window.LTP_nowTime(),
       type: "saved", user: window.LTP_CURRENT_USER || "User",
       message: "Role refilled: " + nm.role + (fmtDay ? " · " + fmtDay : ""),
       changes: [{ cat: (fmtDay ? fmtDay + " — " : "") + nm.role + " Refilled", detail: n + " open position" + (n === 1 ? "" : "s") + " added" }] };

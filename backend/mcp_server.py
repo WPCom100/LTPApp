@@ -50,6 +50,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select, text
 
 from backend import mcp_auth, mcp_writes, models
+from backend.business_time import business_today
 from backend.database import async_session
 from backend.pdf_generator import _calc_totals, doc_ref
 
@@ -148,6 +149,10 @@ class _Lookups:
             if label:
                 return label
         return pos.get("role") or None
+
+
+def _today() -> date:
+    return date.fromisoformat(business_today())
 
 
 def _camel(row) -> dict:
@@ -388,7 +393,7 @@ async def tool_get_quote(args):
 
 
 async def tool_list_invoices(args):
-    today = date.today()
+    today = _today()
     async with readonly_session() as db:
         lk = await _Lookups.load(db)
         invoices = await _all(db, models.Invoice)
@@ -418,7 +423,7 @@ async def tool_get_invoice(args):
         inv = await _one(db, models.Invoice, args.get("invoice_id"), "invoice")
     payments = [{k: p.get(k) for k in ("date", "amount", "method", "reference") if p.get(k) not in (None, "")}
                 for p in (inv.payments or []) if isinstance(p, dict)]
-    return {**_invoice_summary(inv, lk, date.today()), "totals": _invoice_money(inv),
+    return {**_invoice_summary(inv, lk, _today()), "totals": _invoice_money(inv),
             "payments": payments, "sections": _sections(inv), "notes": inv.notes or "",
             "clientContact": lk.person(inv.client_contact_id),
             "quickbooksSyncStatus": inv.qb_sync_status,
@@ -457,7 +462,7 @@ def _flat_pay_out(fp) -> dict:
 
 
 async def tool_get_crew_schedule(args):
-    start = _parse_date(args.get("start_date"), "start_date") or date.today()
+    start = _parse_date(args.get("start_date"), "start_date") or _today()
     end = _parse_date(args.get("end_date"), "end_date") or (start + timedelta(days=14))
     if end < start:
         raise ToolError("end_date is before start_date.")
