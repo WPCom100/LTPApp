@@ -112,6 +112,16 @@ with no `sub`. `parentOf` already resolved it to `rentals`, because the bare
 module path is a declared tab. Edit and Scan from a checker-opened item push to
 their Equipment List routes and Back returns to the checker item.
 
+`#/calendar/day/<YYYY-MM-DD>` — the Calendar's day panel (everything on one
+date), added with the calendar rebuild. It is a detail view over the calendar,
+so its parent is `calendar`: Back closes the panel, and a cold bookmark seeds
+`dashboard → calendar → the day`. The first day opened pushes; moving to another
+day with the panel already open replaces, so Back is always one step. The
+router needed no change (the date parses as `action` under `sub: "day"`);
+`parentOf` gained one line. The calendar's view (Month / Week / List) and the
+date it is showing are list state — `LTP_useNavState`, not the URL — so opening
+a project from March and pressing Back lands on March again.
+
 ## Change log (call sites)
 
 Every changed line and its rule. Line numbers are post-change.

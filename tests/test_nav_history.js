@@ -72,6 +72,9 @@ eq("home has no parent", P("dashboard"), null);
  // the same item opened from the Equipment List tab; each goes back to the
  // tab it was opened from rather than swapping the list behind the popup.
  ["rentals/2", "rentals"], ["rentals/equipment/2", "rentals/equipment"],
+ // #/calendar/day/<iso> — the calendar's day panel. Back closes it onto the
+ // calendar; a cold bookmark seeds dashboard → calendar → the day.
+ ["calendar/day/2026-12-29", "calendar"], ["calendar/day", "calendar"],
  ["crew-portal/overview", null], ["crew-portal/payouts", "crew-portal/overview"], ["crew-portal/account", "crew-portal/overview"],
  ["crew-portal/login", null], ["crew-portal/forgot", "crew-portal/login"], ["crew-portal/signup/tok", "crew-portal/login"],
  ["crew-portal/reset/tok", "crew-portal/login"], ["crew-portal/confirm-email/tok", "crew-portal/overview"],
@@ -95,6 +98,7 @@ eq("chain quote", CH("quotes/9"), ["dashboard", "quotes"]);
 eq("chain kit edit", CH("rentals/kits/3/edit"), ["dashboard", "rentals/kits", "rentals/kits/3"]);
 eq("chain checker item", CH("rentals/2"), ["dashboard", "rentals"]);
 eq("chain equipment-list item", CH("rentals/equipment/2"), ["dashboard", "rentals/equipment"]);
+eq("chain calendar day", CH("calendar/day/2026-12-29"), ["dashboard", "calendar"]);
 eq("chain portal tab", CH("crew-portal/payouts"), ["crew-portal/overview"]);
 eq("chain portal signup", CH("crew-portal/signup/tok"), ["crew-portal/login"]);
 eq("chain home", CH("dashboard"), []);
