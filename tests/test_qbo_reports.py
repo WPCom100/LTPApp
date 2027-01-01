@@ -223,13 +223,6 @@ def test_bills_total_and_past_due():
     assert qbo_reports.summarize_bills([{"Balance": 5, "DueDate": "2026-12-29"}], "2026-12-29")["pastDue"] == []
 
 
-def test_same_day_in_earlier_years():
-    assert qbo_reports.same_day_last_year("2026-12-29") == "2025-12-29"
-    assert qbo_reports.same_day_last_year("2028-02-29") == "2027-02-28"
-    assert qbo_reports.same_day_years_back("2026-12-29", 3) == "2023-12-29"
-    assert qbo_reports.same_day_years_back("2028-02-29", 4) == "2024-02-29"
-
-
 def test_a_year_with_nothing_posted_has_no_activity():
     assert qbo_reports.has_activity(qbo_reports.parse_profit_and_loss(_pl_report())["months"])
     assert not qbo_reports.has_activity(qbo_reports.parse_profit_and_loss(_blank_pl_report())["months"])
@@ -276,7 +269,7 @@ def _with_fake(fake, coro_fn):
 _CONN = SimpleNamespace(realm_id="424242", environment="sandbox")
 
 
-def test_build_dashboard_asks_for_this_year_and_the_same_days_of_earlier_years():
+def test_build_dashboard_asks_for_this_year_so_far_and_each_earlier_year_whole():
     fake = _FakeQbo()
 
     async def go():
@@ -287,43 +280,28 @@ def test_build_dashboard_asks_for_this_year_and_the_same_days_of_earlier_years()
     assert out["asOf"] == "2026-12-29" and out["basis"] == "Cash"
     assert out["months"][-1]["net"] == 33380.0
     # 2025 and 2024 have figures; 2023 is blank, so it is left out.
-    assert [(y["year"], y["asOf"]) for y in out["priorYears"]] == [(2025, "2025-12-29"), (2024, "2024-12-29")]
+    assert [(y["year"], y["asOf"]) for y in out["priorYears"]] == [(2025, "2025-12-31"), (2024, "2024-12-31")]
     assert out["priorYears"][0]["months"][-1]["net"] == 33380.0
-    # Every earlier year also comes whole, for the year view and the profit card.
-    assert out["priorYears"][0]["fullMonths"][-1]["net"] == 33380.0
-    assert out["priorYears"][1]["fullMonths"][-1]["net"] == 33380.0
+    # The older key, for a dashboard cached before every earlier period was whole.
+    assert all(y["fullMonths"] == y["months"] for y in out["priorYears"])
     assert out["incomeByType"][0] == {"name": "Production", "amount": 110000.0}
     assert out["topClients"][0]["name"] == "ImmersiveLX"
     assert out["cash"]["total"] == 142238.18 and out["bills"]["pastDueTotal"] == 2998.34
 
     reports = [(r, p) for r, p in fake.calls if r.startswith("reports/")]
+    # Only this year stops at today; each earlier year is read to December 31.
     assert reports[0] == ("reports/ProfitAndLoss",
                           {"start_date": "2026-01-01", "end_date": "2026-12-29", "summarize_column_by": "Month"})
     assert reports[1] == ("reports/ProfitAndLoss",
-                          {"start_date": "2025-01-01", "end_date": "2025-12-29", "summarize_column_by": "Month"})
-    assert reports[2] == ("reports/ProfitAndLoss",
                           {"start_date": "2025-01-01", "end_date": "2025-12-31", "summarize_column_by": "Month"})
-    assert reports[3] == ("reports/ProfitAndLoss",
-                          {"start_date": "2024-01-01", "end_date": "2024-12-29", "summarize_column_by": "Month"})
-    assert reports[4] == ("reports/ProfitAndLoss",
+    assert reports[2] == ("reports/ProfitAndLoss",
                           {"start_date": "2024-01-01", "end_date": "2024-12-31", "summarize_column_by": "Month"})
-    # 2023 is blank in all of it, so the walk stops there.
-    assert [p["end_date"] for _, p in reports[5:7]] == ["2023-12-29", "2023-12-31"]
-    assert reports[7] == ("reports/CustomerSales", {"start_date": "2026-01-01", "end_date": "2026-12-29"})
+    # 2023 is blank, so the walk stops there.
+    assert reports[3] == ("reports/ProfitAndLoss",
+                          {"start_date": "2023-01-01", "end_date": "2023-12-31", "summarize_column_by": "Month"})
+    assert reports[4] == ("reports/CustomerSales", {"start_date": "2026-01-01", "end_date": "2026-12-29"})
     # Read-only: nothing but GETs of reports and queries.
     assert {r for r, _ in fake.calls} == {"reports/ProfitAndLoss", "reports/CustomerSales", "query"}
-
-
-def test_on_december_31_last_year_whole_is_the_same_report():
-    fake = _FakeQbo()
-
-    async def go():
-        return await qbo_reports.build_dashboard(_CONN, None, client_id="i", client_secret="s", today="2026-12-31")
-
-    out = _with_fake(fake, go)
-    assert out["priorYears"][0]["fullMonths"] == out["priorYears"][0]["months"]
-    ends = [p["end_date"] for r, p in fake.calls if r == "reports/ProfitAndLoss"]
-    assert ends == ["2026-12-31", "2025-12-31", "2024-12-31", "2023-12-31"]
 
 
 class _NewYearQbo(_FakeQbo):
@@ -353,10 +331,10 @@ def test_on_january_1_the_earlier_years_are_still_there():
 
     out = run(_NewYearQbo())
     assert [y["year"] for y in out["priorYears"]] == [2026, 2025, 2024]
-    assert out["priorYears"][0]["fullMonths"][-1]["net"] == 33380.0
-    # An empty first day with no whole year behind it is not shown as a zero.
+    assert out["priorYears"][0]["months"][-1]["net"] == 33380.0
+    # A year that did not arrive is named and left out, never shown as a zero.
     out = run(_NewYearQbo(whole_fails=True))
-    assert out["priorYears"] == [] and set(out["errors"]) == {"full2026", "full2025", "full2024"}
+    assert out["priorYears"] == [] and set(out["errors"]) == {"year2026", "year2025", "year2024"}
 
 
 def test_build_dashboard_is_cached_until_refresh():
