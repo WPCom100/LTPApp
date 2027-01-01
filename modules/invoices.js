@@ -1601,11 +1601,12 @@
       if (!drift || draft.id == null) return;
       var newId = getNextInvoiceId();
       var today = todayISO(), now = new Date();
+      var newNumber = window.LTP_nextDocNumber(invoices, today);
       var res = window.LTP_laborDifferenceInvoice(draft, drift, keys, genId, now.toISOString(), {
-        id: newId, shareToken: window.LTP_genShareToken(), today: today, time: window.LTP_nowTime(),
+        id: newId, docNumber: newNumber, shareToken: window.LTP_genShareToken(), today: today, time: window.LTP_nowTime(),
         user: window.LTP_CURRENT_USER || "User", dueDate: net30(today),
         projectName: laborSync.nameOf(pid), sentRef: window.LTP_INVOICE_REF(draft),
-        newRef: window.LTP_INVOICE_REF({ id: newId, invoiceDate: today }),
+        newRef: window.LTP_INVOICE_REF({ id: newId, docNumber: newNumber }),
         notes: window.LTP_DEFAULT_INVOICE_NOTES || "", terms: draft.terms, fmtDate: fmt });
       if (!res) { showAlert("Nothing to add", "None of the selected changes add to what was invoiced.", "info"); return; }
       var patch = { sections: res.sentSections, activity: (draft.activity || []).concat([res.sentActivity]) };
@@ -1923,7 +1924,7 @@
         // Client-mint shareToken so the Preview button appears immediately;
         // backend respects a client-supplied token. See theme.js LTP_genShareToken.
         var newToken = draft.shareToken || window.LTP_genShareToken();
-        var toSave = Object.assign({}, draft, { id: newId, shareToken: newToken, activity: (draft.activity || []).concat(laborEntries, [saveEntry]) });
+        var toSave = Object.assign({}, draft, { id: newId, docNumber: window.LTP_nextDocNumber(invoices, draft.invoiceDate), shareToken: newToken, activity: (draft.activity || []).concat(laborEntries, [saveEntry]) });
         setInvoices(function(prev) { return prev.concat([toSave]); });
         setDraftRaw(toSave); cleanRef.current = toSave; setIsDirty(false);
         window.LTPRouter.replace("invoices/" + newId);   // /new → /:id by replace: Back must not reopen a blank form

@@ -98,6 +98,7 @@
   function cloneDraft(q) {
     return {
       id: q.id,
+      docNumber: q.docNumber || null,
       shareToken: q.shareToken || null,
       clientType: q.clientType || (q.companyId ? "company" : "contact"),
       projectId: q.projectId, companyId: q.companyId, clientContactId: q.clientContactId,
@@ -1426,7 +1427,7 @@
         // client-supplied token (only mints when absent), so this is the
         // source of truth and matches the same value on the server.
         var newToken = draft.shareToken || window.LTP_genShareToken();
-        var toSave = Object.assign({}, toSaveDraft, { id: newId, shareToken: newToken, activity: (draft.activity || []).concat(laborEntries, [saveEntry]) });
+        var toSave = Object.assign({}, toSaveDraft, { id: newId, docNumber: window.LTP_nextDocNumber(quotes, todayISO()), shareToken: newToken, activity: (draft.activity || []).concat(laborEntries, [saveEntry]) });
         setQuotes(function(prev) { return prev.concat([toSave]); });
         setDraftRaw(toSave);
         cleanRef.current = toSave;
@@ -1866,7 +1867,8 @@
       var targetId = targetInvoiceId || getNextInvoiceId();
       var res = window.LTP_invoiceFromQuote({
         quote: draft, data: data, projects: projects, target: targetInvoice,
-        newId: targetId, shareToken: targetInvoice ? undefined : window.LTP_genShareToken(),
+        newId: targetId, newNumber: targetInvoice ? undefined : window.LTP_nextDocNumber(invoices, todayISO()),
+        shareToken: targetInvoice ? undefined : window.LTP_genShareToken(),
       });
       if (targetInvoice) {
         setInvoices(function(prev) { return prev.map(function(inv) { return inv.id === targetInvoiceId ? res.invoice : inv; }); });

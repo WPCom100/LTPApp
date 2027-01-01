@@ -16,6 +16,7 @@ window.LTP_THEME = {};
 window.LTPRouter = { navigate: () => {} };
 window.LTP_formatDate = window.LTP_formatDateShort = (d) => d;
 window.LTP_QUOTE_TOTALS = () => ({ total: 100 });
+window.LTP_QUOTE_REF = (q) => "Q-" + q.id;
 window.LTP_money = String;
 window.LTP_quoteExpiry = () => "";
 window.LTP_isQuoteExpired = () => false;

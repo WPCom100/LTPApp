@@ -11,11 +11,7 @@
   // Quote totals — the canonical, QB-tax-aware helper (single source of truth).
   var computeTotals = window.LTP_QUOTE_TOTALS;
 
-  // Display reference "Q-YEAR-NNN" derived from id + createdDate
-  function displayRef(q) {
-    var year = (q.createdDate || "").substring(0, 4) || window.LTP_todayISO().substring(0, 4);
-    return "Q-" + year + "-" + String(q.id).padStart(3, "0");
-  }
+  function displayRef(q) { return window.LTP_QUOTE_REF(q); }
 
   window.QuotesList = function({ quotes, setQuotes, companies, contacts, projects, services, clientRates }) {
     var isMobile = window.LTP_useIsMobile();

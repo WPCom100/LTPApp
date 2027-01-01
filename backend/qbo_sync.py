@@ -1013,7 +1013,9 @@ async def _resolve_line_item_id(conn, db, line, *, client_id, client_secret, rep
 # ── Payload building ─────────────────────────────────────────────────────────
 
 def _invoice_ref(invoice: models.Invoice) -> str:
-    """Mirror theme.js LTP_INVOICE_REF: INV-YYYY-NNN (year from invoice_date)."""
+    """Mirror domain-docs.js LTP_INVOICE_REF: the stored number, INV-YYYY-NNN."""
+    if getattr(invoice, "doc_number", None):
+        return f"INV-{invoice.doc_number}"
     year = (invoice.invoice_date or "")[:4] or business_today()[:4]
     return f"INV-{year}-{str(invoice.id or 0).zfill(3)}"
 

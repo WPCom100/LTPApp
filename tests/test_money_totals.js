@@ -120,6 +120,12 @@ near("Q6d margin ignores sales tax", QT(q).preTax - QT(q).cost, 110);
 near("Q6d discount amount is tax-free", QT(q).adjusted - QT(q).preTax, 40);
 near("Q6d customer still pays tax-inclusive", QT(q).total, 173.2);
 eq("Q7 quote ref Q-YYYY-NNN", QREF({ id: 3, createdDate: "2026-02-09" }), "Q-2026-003");
+eq("Q8 a stored number wins over the date and id", QREF({ id: 88, docNumber: "2026-070", createdDate: "2027-01-01" }), "Q-2026-070");
+eq("I-num stored invoice number survives a date change", IREF({ id: 90, docNumber: "2026-082", invoiceDate: "2027-01-05" }), "INV-2026-082");
+const NEXT = window.LTP_nextDocNumber, DOCS = [{ docNumber: "2026-070" }, { docNumber: "2026-009" }, { docNumber: null }];
+eq("N1 a new year starts at 001", NEXT(DOCS, "2027-01-01"), "2027-001");
+eq("N2 then counts on", NEXT(DOCS.concat([{ docNumber: "2027-009" }, { docNumber: "2027-002" }]), "2027-06-01"), "2027-010");
+eq("N3 last year's series continues from its own highest", NEXT(DOCS, "2026-12-31"), "2026-071");
 eq("Q8 note rows skipped", (function () { return QT({ sections: items([line({ type: "note", unitPrice: 500 }), line({ unitPrice: 25 })]) }).subtotal; })(), 25);
 // Fees are ordinary priced lines that edit unitPrice directly and never set
 // adjustedPrice — so a fee's subtotal == its adjusted (no line-adjustment delta),

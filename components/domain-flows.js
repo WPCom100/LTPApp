@@ -407,7 +407,7 @@
   // from LTP_scheduleLaborSections. With o.target (an existing draft) the
   // lines arrive as NEW sections labeled with the project's name — never
   // merged into what the user arranged — and the updated document is
-  // returned. Without it a new draft is returned, numbered o.newId; an invoice
+  // returned. Without it a new draft is returned, with id o.newId and number o.newNumber; an invoice
   // also takes o.shareToken.
   window.LTP_laborDocument = function (o) {
     var kind = o.kind, project = o.project, projects = o.projects || [], sections = o.sections;
@@ -454,7 +454,7 @@
     };
     if (kind === "quote") {
       return Object.assign({}, common, {
-        id: o.newId,
+        id: o.newId, docNumber: o.newNumber || null,
         customStartDate: "", customEndDate: "",
         rentalStartDate: null, rentalEndDate: null,
       });
@@ -463,7 +463,7 @@
     // no quote line behind them — so they are a direct bill and the
     // invoicedQty rollback in modules/invoices.js correctly skips them.
     return Object.assign({}, common, {
-      id: o.newId, quoteId: null,
+      id: o.newId, docNumber: o.newNumber || null, quoteId: null,
       shareToken: o.shareToken,
       invoiceDate: today, dueDate: _due(o), paidDate: null,
       payments: [],
@@ -475,7 +475,7 @@
   // Create Invoice on a quote (quotes-builder.js executeSendToInvoice). `data`
   // is LTP_quoteToInvoiceDraft(quote, genId) — the billing math. With o.target
   // (an existing draft invoice for the same client) the lines are appended as
-  // new sections; otherwise a new draft numbered o.newId is made. Returns
+  // new sections; otherwise a new draft (id o.newId, number o.newNumber) is made. Returns
   // { invoice, quote, allInvoiced }: the invoice to write and the quote with
   // its lines marked invoiced (and converted once every line is).
   window.LTP_invoiceFromQuote = function (o) {
@@ -511,7 +511,7 @@
       var creationChanges = _changeList(invSections);
       if (data.discountNote) creationChanges.push({ cat: "Discount", detail: data.discountNote });
       invoice = {
-        id: o.newId, quoteId: quote.id,
+        id: o.newId, docNumber: o.newNumber || null, quoteId: quote.id,
         shareToken: o.shareToken,
         clientType: quote.clientType, companyId: quote.companyId, clientContactId: quote.clientContactId,
         projectId: quote.projectId,
@@ -534,10 +534,7 @@
         return (Number(it.invoicedQty) || 0) >= (Number(it.qty) || 0);
       });
     });
-    var yr = (quote.createdDate || "").substring(0, 4) || window.LTP_todayISO().substring(0, 4);
-    var invRef = o.target
-      ? window.LTP_INVOICE_REF(o.target)
-      : "INV-" + yr + "-" + String(o.newId).padStart(3, "0");
+    var invRef = window.LTP_INVOICE_REF(invoice);
     var actEntry = {
       id: genId("act"), date: today, time: now,
       type: "invoiced", user: user, message: (o.target ? "Items added to " : "Invoice created: ") + invRef + (allInvoiced ? " — all items invoiced" : ""),
