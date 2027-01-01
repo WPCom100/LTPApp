@@ -335,15 +335,15 @@ async def build_dashboard(
 
     # The same stretch of each earlier year (Jan 1 to this calendar day), newest
     # first. A year that fails is named in `errors` and skipped; the first year
-    # with nothing posted ends the walk, since the books start after it.
+    # with nothing posted in ALL of it ends the walk, since the books start
+    # after it. The stretch alone can't say that: in the first days of January
+    # it is a day or two long and empty in any year.
     prior_years = []
     for back in range(1, PRIOR_YEARS + 1):
         as_of = same_day_years_back(today, back)
         got = await guarded(f"year{as_of[:4]}", _prior(as_of), None)
         if got is None:
             continue
-        if not has_activity(got["months"]):
-            break
         entry = {"year": int(as_of[:4]), "asOf": as_of, "months": got["months"]}
         # Each earlier year is also read whole. The books are closed with
         # entries dated at the very end of December (depreciation, officers'
@@ -356,6 +356,10 @@ async def build_dashboard(
             whole = await guarded(f"full{as_of[:4]}", _whole(as_of[:4]), None)
             if whole is not None:
                 entry["fullMonths"] = whole["months"]
+        if not has_activity(entry.get("fullMonths") or got["months"]):
+            if "fullMonths" in entry:
+                break
+            continue   # the whole year did not arrive, so an empty stretch proves nothing
         prior_years.append(entry)
     clients = await guarded("topClients", _clients, None)
     cash = await guarded("cash", _cash, None)

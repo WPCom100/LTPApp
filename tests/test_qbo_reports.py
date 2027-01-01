@@ -307,10 +307,9 @@ def test_build_dashboard_asks_for_this_year_and_the_same_days_of_earlier_years()
                           {"start_date": "2024-01-01", "end_date": "2024-12-29", "summarize_column_by": "Month"})
     assert reports[4] == ("reports/ProfitAndLoss",
                           {"start_date": "2024-01-01", "end_date": "2024-12-31", "summarize_column_by": "Month"})
-    # 2023 is blank, so the walk stops there and it is not read whole.
-    assert reports[5] == ("reports/ProfitAndLoss",
-                          {"start_date": "2023-01-01", "end_date": "2023-12-29", "summarize_column_by": "Month"})
-    assert reports[6] == ("reports/CustomerSales", {"start_date": "2026-01-01", "end_date": "2026-12-29"})
+    # 2023 is blank in all of it, so the walk stops there.
+    assert [p["end_date"] for _, p in reports[5:7]] == ["2023-12-29", "2023-12-31"]
+    assert reports[7] == ("reports/CustomerSales", {"start_date": "2026-01-01", "end_date": "2026-12-29"})
     # Read-only: nothing but GETs of reports and queries.
     assert {r for r, _ in fake.calls} == {"reports/ProfitAndLoss", "reports/CustomerSales", "query"}
 
@@ -325,6 +324,39 @@ def test_on_december_31_last_year_whole_is_the_same_report():
     assert out["priorYears"][0]["fullMonths"] == out["priorYears"][0]["months"]
     ends = [p["end_date"] for r, p in fake.calls if r == "reports/ProfitAndLoss"]
     assert ends == ["2026-12-31", "2025-12-31", "2024-12-31", "2023-12-31"]
+
+
+class _NewYearQbo(_FakeQbo):
+    """Nothing posts on the first day of any year; whole years from 2024 have
+    figures. `whole_fails` makes the whole-year reads fail."""
+
+    def __init__(self, whole_fails=False):
+        super().__init__()
+        self.whole_fails = whole_fails
+
+    async def __call__(self, conn, db, method, resource, *, params=None, **kw):
+        p = params or {}
+        if resource == "reports/ProfitAndLoss":
+            self.calls.append((resource, dict(p)))
+            if p["end_date"].endswith("-01-01"):
+                return _blank_pl_report()
+            if self.whole_fails:
+                raise quickbooks.QboApiError(400, '{"Fault":{"Error":[{"Message":"no"}]}}')
+        return await super().__call__(conn, db, method, resource, params=params, **kw)
+
+
+def test_on_january_1_the_earlier_years_are_still_there():
+    def run(fake):
+        async def go():
+            return await qbo_reports.build_dashboard(_CONN, None, client_id="i", client_secret="s", today="2027-01-01")
+        return _with_fake(fake, go)
+
+    out = run(_NewYearQbo())
+    assert [y["year"] for y in out["priorYears"]] == [2026, 2025, 2024]
+    assert out["priorYears"][0]["fullMonths"][-1]["net"] == 33380.0
+    # An empty first day with no whole year behind it is not shown as a zero.
+    out = run(_NewYearQbo(whole_fails=True))
+    assert out["priorYears"] == [] and set(out["errors"]) == {"full2026", "full2025", "full2024"}
 
 
 def test_build_dashboard_is_cached_until_refresh():

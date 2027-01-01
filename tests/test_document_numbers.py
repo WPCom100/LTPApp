@@ -100,6 +100,12 @@ def test_server_numbers_new_documents_once(monkeypatch):
         made = [("quotes", post("quotes", id=9701, docNumber="1999-500"))]   # a client can't pick the number
         made.append(("quotes", post("quotes", id=9702)))
         assert [d["docNumber"] for _, d in made] == ["2041-001", "2041-002"]
+        # Quotes carry the day they were created, and a client can't move it.
+        from backend.business_time import business_today as real_today
+        q = made[0][1]
+        r = client.put("/api/quotes/9701", json={**q, "createdDate": "1999-01-01", "notes": "x"}, headers={**h, "If-Match": q["_rev"]})
+        assert r.status_code == 200, r.text
+        assert q["createdDate"] == r.json()["createdDate"] == real_today()
         inv = post("invoices", id=9703, invoiceDate="2041-01-01")
         made.append(("invoices", inv))
         late = post("invoices", id=9704, invoiceDate="2040-12-31")
