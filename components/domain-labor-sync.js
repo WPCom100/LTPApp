@@ -585,7 +585,7 @@ window.LTP_laborDifferenceInvoice = function(sent, drift, selectedKeys, genId, n
     return { cat: _lsCat(c), detail: "Added ×" + window.LTP_laborDifferenceQty(c) + " @ $" + _lsMoney(c.expected.unitPrice) };
   });
   var invoice = {
-    id: newId, quoteId: null, shareToken: opts.shareToken || null,
+    id: newId, docNumber: opts.docNumber || null, quoteId: null, shareToken: opts.shareToken || null,
     clientType: sent.clientType || "company", companyId: sent.companyId,
     clientContactId: sent.clientContactId != null ? sent.clientContactId : null,
     projectId: sent.projectId, projectIds: window.LTP_docProjectIds(sent),

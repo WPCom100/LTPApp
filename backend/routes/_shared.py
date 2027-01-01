@@ -98,6 +98,7 @@ def quote_dict(q: models.Quote) -> dict:
         return {}
     return {
         "id": q.id,
+        "docNumber": q.doc_number,
         "clientType": q.client_type,
         "companyId": q.company_id,
         "clientContactId": q.client_contact_id,
@@ -136,6 +137,7 @@ def invoice_dict(inv: models.Invoice) -> dict:
         return {}
     return {
         "id": inv.id,
+        "docNumber": inv.doc_number,
         "clientType": inv.client_type,
         "companyId": inv.company_id,
         "clientContactId": inv.client_contact_id,
@@ -272,7 +274,7 @@ _PUBLIC_ITEM_KEYS = {
 # shareToken credential, the payments ledger, `notes`, and qbTaxSignature
 # (an internal QuickBooks fingerprint with no client meaning).
 _PUBLIC_ENTITY_KEYS = {
-    "id", "clientType", "status",
+    "id", "docNumber", "clientType", "status",
     # dates the view and doc_ref need
     "sentDate", "expiryDate", "invoiceDate", "dueDate", "paidDate",
     "createdDate", "customStartDate", "customEndDate",

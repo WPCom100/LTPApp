@@ -231,6 +231,9 @@ class Quote(Base):
     __tablename__ = "quotes"
 
     id = Column(Integer, primary_key=True, index=True)
+    # "2027-001": given once by the server at creation, restarts every year
+    # (backend/doc_numbers.py). Never derived from today's date or from `id`.
+    doc_number = Column(String(20), nullable=True, unique=True, index=True)
     client_type = Column(String(20), default="company") # {company, contact}
     company_id = Column(Integer, ForeignKey("companies.id", ondelete="SET NULL"), nullable=True, index=True)
     client_contact_id = Column(Integer, ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -346,6 +349,9 @@ class Invoice(Base):
     __tablename__ = "invoices"
 
     id = Column(Integer, primary_key=True, index=True)
+    # "2027-001": given once by the server at creation, restarts every year
+    # (backend/doc_numbers.py). Never derived from today's date or from `id`.
+    doc_number = Column(String(20), nullable=True, unique=True, index=True)
     client_type = Column(String(20), default="company") # {company, contact}
     company_id = Column(Integer, ForeignKey("companies.id", ondelete="SET NULL"), nullable=True, index=True)
     client_contact_id = Column(Integer, ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True)

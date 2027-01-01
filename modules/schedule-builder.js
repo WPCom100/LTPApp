@@ -740,6 +740,7 @@
 
       var newId = kind === "quote" ? getNextQuoteId() : getNextInvoiceId();
       var doc = window.LTP_laborDocument({ kind: kind, project: project, projects: projects, sections: sections, newId: newId,
+        newNumber: window.LTP_nextDocNumber(kind === "quote" ? quotes : invoices, window.LTP_todayISO()),
         // Minted client-side so Preview works without a server round-trip,
         // matching the other invoice-creation sites.
         shareToken: kind === "invoice" ? window.LTP_genShareToken() : undefined });

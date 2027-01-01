@@ -314,6 +314,7 @@ async def _notify_doc_viewed(db, kind: str, row, recipient) -> None:
         if kind == "invoice":
             ref = doc_ref("invoice", {
                 "id": row.id,
+                "docNumber": row.doc_number,
                 "invoiceDate": getattr(row, "invoice_date", "") or "",
                 "createdDate": business_date(getattr(row, "created_at", None)),
             })
@@ -321,6 +322,7 @@ async def _notify_doc_viewed(db, kind: str, row, recipient) -> None:
         else:
             ref = doc_ref("quote", {
                 "id": row.id,
+                "docNumber": row.doc_number,
                 "createdDate": business_date(getattr(row, "created_at", None)),
                 "sentDate": getattr(row, "sent_date", "") or "",
             })
@@ -496,6 +498,7 @@ async def _notify_quote_response(db, row, decision: str, client_name: str, comme
     try:
         ref = doc_ref("quote", {
             "id": row.id,
+            "docNumber": row.doc_number,
             "createdDate": business_date(getattr(row, "created_at", None)),
             "sentDate": row.sent_date or "",
         })

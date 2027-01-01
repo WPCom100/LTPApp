@@ -295,8 +295,11 @@ def doc_terms(entity, kind, settings):
 
 
 def _doc_ref(kind, entity):
-    """Quote → 'Q-YYYY-NNN'. Invoice → 'INV-YYYY-NNN'. Year comes from the
-    creation date when available, otherwise the current year."""
+    """Quote → 'Q-YYYY-NNN'. Invoice → 'INV-YYYY-NNN', from the stored number
+    (backend/doc_numbers.py). A document not saved yet has none; it falls back
+    to its date and id."""
+    if entity.get("docNumber"):
+        return f"{'INV' if kind == 'invoice' else 'Q'}-{entity['docNumber']}"
     if kind == "invoice":
         prefix = "INV"
         date_field = entity.get("invoiceDate") or entity.get("createdDate") or ""
