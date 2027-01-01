@@ -492,7 +492,11 @@
 // v137: New Year fixes. Month/day typed without a year in December lands in
 // next January, not last; a one-day period on the dashboard reads "Jan 1".
 // ui.js, dashboard-model.js.
-var CACHE_VERSION = 'ltp-shell-v137';
+// v138: on the dashboard only the current period is "so far". Every earlier
+// period it is compared with is whole: the P&L's Month and Quarter views head
+// their column "Jan 2026" / "Jan–Mar 2026", and Income this month lists the
+// whole month of each earlier year. dashboard-model.js, dashboard.js.
+var CACHE_VERSION = 'ltp-shell-v138';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',

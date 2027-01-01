@@ -266,50 +266,56 @@ const QBO = {
     m("2026-07", 38412, 10461, 21436, 6556), m("2026-08", 29605, 5960, 20162, 3373), m("2026-09", 28414, 10946, 29747, -21093),
     m("2026-10", 35098, 38107, 15250, -22662), m("2026-11", 90399, 17357, 13618, 59212), m("2026-12", 90737, 41754, 13058, 33380)],
   priorYears: [
-    { year: 2024, asOf: "2024-12-28", fullMonths: [m("2024-06", 150000, 40000, 50000, 52300)], months: [m("2024-06", 1000, 0, 0, 1000), m("2024-12", 60966, 100, 100, 77509)] },
-    { year: 2025, asOf: "2025-12-28", fullMonths: [m("2025-01", 297357, 89631, 143989, 64486)], months: [m("2025-01", 277357, 89631, 77747, 108240), m("2025-10", 30000, 10000, 12000, 8000), m("2025-11", 58730, 16187, 15310, 25481), m("2025-12", 44193, 33180, 13034, -2317)] },
+    { year: 2024, asOf: "2024-12-31", months: [m("2024-06", 89034, 39900, 49900, -3766), m("2024-12", 60966, 100, 100, 56066)] },
+    // Whole months: December 2025 ended on year-end entries (depreciation,
+    // officers' pay) dated after the 28th.
+    { year: 2025, asOf: "2025-12-31", months: [m("2025-01", 164434, 30264, 103645, 30525), m("2025-10", 30000, 10000, 12000, 8000), m("2025-11", 58730, 16187, 15310, 25481), m("2025-12", 44193, 33180, 13034, 480)] },
   ],
   incomeByType: [{ name: "Service", amount: 147491 }, { name: "Production", amount: 276677 }, { name: "Discounts given", amount: -14190 }, { name: "Unused", amount: 0 }],
   incomeTotal: 556701,
   topClients: [{ name: "B", amount: 5 }, { name: "A", amount: 9 }, { name: "Refunded", amount: -3 }].concat([1, 2, 3, 4, 5, 6, 7].map((i) => ({ name: "C" + i, amount: 1 }))),
 };
 {
+  // Only the current period is "so far": the column beside it is the whole
+  // same period of last year, named as such.
   const mo = D.plPeriod(QBO, "month");
-  eq("month to date against the same days last year", [mo.head, mo.prevYear, mo.prevHead, mo.prevWhole, mo.rows.income, mo.rows.net],
-    ["Dec 1\u201328, 2026", 2025, "Dec 1\u201328, 2025", false, { cur: 90737, prev: 44193, change: 46544, pct: "+105%" }, { cur: 33380, prev: -2317, change: 35697, pct: "" }]);
+  eq("month to date against the whole month last year", [mo.head, mo.prevYear, mo.prevHead, mo.rows.income, mo.rows.net],
+    ["Dec 1\u201328, 2026", 2025, "Dec 2025", { cur: 90737, prev: 44193, change: 46544, pct: "+105%" }, { cur: 33380, prev: 480, change: 32900, pct: "+6854%" }]);
   eq("the rows add up", [mo.rows.direct.cur, mo.rows.gross.cur, mo.rows.overhead.cur, mo.rows.other.cur], [41754, 48983, 13058, -2545]);
   const q = D.plPeriod(QBO, "quarter");
-  eq("quarter to date", [q.head, q.prevHead, q.from, q.rows.income.cur, q.rows.income.prev, q.rows.net.cur], ["Oct 1\u2013Dec 28, 2026", "Oct 1\u2013Dec 28, 2025", 9, 216234, 132923, 69930]);
-  // The year view compares with ALL of last year, year-end entries included,
-  // so the column matches QuickBooks' own annual report.
+  eq("quarter to date against the whole quarter", [q.head, q.prevHead, q.from, q.rows.income.cur, q.rows.income.prev, q.rows.net.cur], ["Oct 1\u2013Dec 28, 2026", "Oct\u2013Dec 2025", 9, 216234, 132923, 69930]);
   const y = D.plPeriod(QBO, "year");
-  eq("year to date against the whole of last year", [y.head, y.prevHead, y.prevWhole, y.rows.income.cur, y.rows.income.prev, y.rows.net.cur, y.rows.net.prev, y.rows.net.pct],
-    ["Jan 1\u2013Dec 28, 2026", "2025", true, 556701, 297357, 78188, 64486, "+21%"]);
-  const noWhole = Object.assign({}, QBO, { priorYears: QBO.priorYears.map((p) => ({ year: p.year, asOf: p.asOf, months: p.months })) });
-  const ys = D.plPeriod(noWhole, "year");
-  eq("without the whole year it says which days it has", [ys.prevHead, ys.prevWhole, ys.rows.net.prev], ["Jan 1\u2013Dec 28, 2025", false, 139404]);
+  eq("year to date against the whole of last year", [y.head, y.prevHead, y.rows.income.cur, y.rows.income.prev, y.rows.net.cur, y.rows.net.prev, y.rows.net.pct],
+    ["Jan 1\u2013Dec 28, 2026", "2025", 556701, 297357, 78188, 64486, "+21%"]);
+  // Mid-period, the earlier column is still the complete period.
+  const mid = Object.assign({}, QBO, { asOf: "2026-10-09", months: QBO.months.slice(0, 10) });
+  eq("nine days into October against all of October and all of the quarter",
+    [D.plPeriod(mid, "month").head, D.plPeriod(mid, "month").prevHead, D.plPeriod(mid, "month").rows.income.prev, D.plPeriod(mid, "quarter").head, D.plPeriod(mid, "quarter").prevHead, D.plPeriod(mid, "quarter").rows.income.prev, D.plPeriod(mid, "year").rows.net.prev],
+    ["Oct 1\u20139, 2026", "Oct 2025", 30000, "Oct 1\u20139, 2026", "Oct\u2013Dec 2025", 132923, 64486]);
+  const older = Object.assign({}, QBO, { priorYears: QBO.priorYears.map((p) => ({ year: p.year, fullMonths: p.months, months: [] })) });
+  eq("an older server's whole-year list is read the same", [D.plPeriod(older, "month").rows.net.prev, D.plPeriod(older, "year").rows.net.prev], [480, 64486]);
   eq("no earlier year: nothing to compare", [D.plPeriod(Object.assign({}, QBO, { priorYears: [] }), "month").rows.income, D.plPeriod(Object.assign({}, QBO, { priorYears: [] }), "month").prevYear],
     [{ cur: 90737, prev: null, change: null, pct: "" }, null]);
   eq("no figures: no table", [D.plPeriod({ connected: false }, "month"), D.plPeriod(null, "month")], [null, null]);
-  const jan1 = { asOf: "2027-01-01", months: [m("2027-01", 0, 0, 0, 0)], priorYears: [{ year: 2026, asOf: "2026-01-01", months: [], fullMonths: [m("2026-12", 50, 0, 0, 20)] }] };
-  eq("January 1 is one day, not a span", [D.plPeriod(jan1, "month").head, D.plPeriod(jan1, "month").prevHead, D.plPeriod(jan1, "year").prevHead, D.plChart(jan1, "year").months[0].tableLabel], ["Jan 1, 2027", "Jan 1, 2026", "2026", "Jan 1"]);
+  const jan1 = { asOf: "2027-01-01", months: [m("2027-01", 0, 0, 0, 0)], priorYears: [{ year: 2026, asOf: "2026-12-31", months: [m("2026-01", 70, 0, 0, 30), m("2026-12", 50, 0, 0, 20)] }] };
+  eq("January 1 is one day, not a span, against all of last January", [D.plPeriod(jan1, "month").head, D.plPeriod(jan1, "month").prevHead, D.plPeriod(jan1, "month").rows.income.prev, D.plPeriod(jan1, "quarter").prevHead, D.plPeriod(jan1, "year").prevHead, D.plPeriod(jan1, "year").rows.net.prev, D.plChart(jan1, "year").months[0].tableLabel],
+    ["Jan 1, 2027", "Jan 2026", 70, "Jan\u2013Mar 2026", "2026", 50, "Jan 1"]);
   const feb = D.plPeriod({ asOf: "2026-02-10", months: QBO.months.slice(0, 2), priorYears: [] }, "quarter");
   eq("a quarter starts on its first month", [feb.head, feb.from, feb.to], ["Jan 1\u2013Feb 10, 2026", 0, 1]);
 }
 {
   const hl = D.headline(QBO);
-  eq("income this month, a line per earlier year, newest first", [hl.income.value, hl.income.change.text, hl.income.change.up, hl.income.years],
-    [90737, "105%", true, [{ year: 2025, label: "2025, to Dec 28", value: 44193 }, { year: 2024, label: "2024, to Dec 28", value: 60966 }]]);
-  // Net profit compares with each WHOLE earlier year, as the year view does.
+  eq("income this month against the whole month of each earlier year, newest first", [hl.income.value, hl.income.change.text, hl.income.change.up, hl.income.years],
+    [90737, "105%", true, [{ year: 2025, label: "Dec 2025", value: 44193 }, { year: 2024, label: "Dec 2024", value: 60966 }]]);
   eq("net profit this year against whole years", [hl.net.value, hl.net.change.text, hl.net.change.up, hl.net.years], [78188, "21%", true, [{ year: 2025, label: "2025", value: 64486 }, { year: 2024, label: "2024", value: 52300 }]]);
-  eq("the card and the year view agree", [hl.net.years[0].value, hl.net.change.text], [D.plPeriod(QBO, "year").rows.net.prev, "21%"]);
-  const noWhole = Object.assign({}, QBO, { priorYears: QBO.priorYears.map((p) => ({ year: p.year, asOf: p.asOf, months: p.months })) });
-  const hs = D.headline(noWhole);
-  eq("without whole years the card says which days it has", [hs.net.change.text, hs.net.change.up, hs.net.years], ["44%", false, [{ year: 2025, label: "2025, to Dec 28", value: 139404 }, { year: 2024, label: "2024, to Dec 28", value: 78509 }]]);
-  const nov = D.headline({ asOf: "2026-11-30", months: noWhole.months.slice(0, 11), priorYears: noWhole.priorYears });
-  eq("a finished month drops the 'to' from income, not from the year", [nov.income.years[0].label, nov.net.years[0].label], ["2025", "2025, to Nov 30"]);
-  const dec = D.headline(Object.assign({}, noWhole, { asOf: "2026-12-31" }));
-  eq("a finished year is just the year", [dec.income.years[0].label, dec.net.years[0].label], ["2025", "2025"]);
+  eq("the card and the table agree", [hl.net.years[0].value, hl.income.years[0].value], [D.plPeriod(QBO, "year").rows.net.prev, D.plPeriod(QBO, "month").rows.income.prev]);
+  const early = D.headline(Object.assign({}, QBO, { asOf: "2026-10-09", months: QBO.months.slice(0, 10) }));
+  eq("early in a month the earlier years are still whole months", [early.income.years.map((y) => [y.label, y.value]), early.net.years[0].label], [[["Oct 2025", 30000], ["Oct 2024", 0]], "2025"]);
+  // The books start in June 2024: a month before that is left out, not shown as $0.
+  const may = D.headline(Object.assign({}, QBO, { asOf: "2026-05-20", months: QBO.months.slice(0, 5) }));
+  eq("a month before the books begin has no line", [may.income.years.map((y) => y.label), may.net.years.map((y) => y.label)], [["May 2025"], ["2025", "2024"]]);
+  const first = { asOf: "2025-03-10", months: [m("2025-03", 500, 0, 0, 500)], priorYears: [QBO.priorYears[0]] };
+  eq("nothing to compare with before the books begin", [D.plPeriod(first, "month").prevYear, D.plPeriod(first, "quarter").prevYear, D.plPeriod(first, "year").prevHead, D.headline(first).income.change], [null, null, "2024", null]);
   eq("no figures: no headline", D.headline({}), null);
 }
 {

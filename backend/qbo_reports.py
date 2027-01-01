@@ -1,6 +1,6 @@
-"""QuickBooks figures for the dashboard: profit and loss by month (this year, the
-same days of each earlier year the books cover, and each of those years whole), income by
-account, sales by customer, cash in the bank and bills to pay.
+"""QuickBooks figures for the dashboard: profit and loss by month (this year so
+far, and each earlier year the books cover, whole), income by account, sales by
+customer, cash in the bank and bills to pay.
 
 Read-only. Everything here is a GET against QuickBooks; nothing is written
 there or to our own tables. `build_dashboard` makes the calls one after another
@@ -54,19 +54,6 @@ def _num(value) -> float:
         return round(float(str(value).replace(",", "")), 2)
     except (TypeError, ValueError):
         return 0.0
-
-
-def same_day_years_back(day: str, years: int) -> str:
-    """The same calendar day `years` back; Feb 29 falls back to Feb 28."""
-    d = date.fromisoformat(day)
-    try:
-        return d.replace(year=d.year - years).isoformat()
-    except ValueError:
-        return d.replace(year=d.year - years, day=28).isoformat()
-
-
-def same_day_last_year(day: str) -> str:
-    return same_day_years_back(day, 1)
 
 
 def has_activity(months: list[dict]) -> bool:
@@ -309,15 +296,12 @@ async def build_dashboard(
             errors[block] = e.safe_message
             return fallback
 
-    def _prior(as_of: str):
+    def _whole(year_: int):
         async def make():
             return parse_profit_and_loss(await _report(
                 conn, db, "ProfitAndLoss",
-                {"start_date": f"{as_of[:4]}-01-01", "end_date": as_of, "summarize_column_by": "Month"}, **kw))
+                {"start_date": f"{year_}-01-01", "end_date": f"{year_}-12-31", "summarize_column_by": "Month"}, **kw))
         return make
-
-    def _whole(year_: str):
-        return _prior(f"{year_}-12-31")
 
     async def _clients():
         return parse_customer_sales(await _report(
@@ -333,34 +317,25 @@ async def build_dashboard(
             conn, db, "SELECT Id, VendorRef, Balance, DueDate FROM Bill WHERE Balance > '0' MAXRESULTS 1000",
             **kw), today)
 
-    # The same stretch of each earlier year (Jan 1 to this calendar day), newest
-    # first. A year that fails is named in `errors` and skipped; the first year
-    # with nothing posted in ALL of it ends the walk, since the books start
-    # after it. The stretch alone can't say that: in the first days of January
-    # it is a day or two long and empty in any year.
+    # Each earlier year, whole, by month, newest first. Only the current period
+    # is "so far": every earlier period the dashboard compares with is the
+    # complete month, quarter or year, the figure QuickBooks' own reports show.
+    # (A year cut off at today's date also misses the entries the books are
+    # closed with at the very end of December: depreciation, officers' pay.)
+    # A year that fails is named in `errors` and skipped; the first year with
+    # nothing posted in it ends the walk, since the books start after it.
     prior_years = []
     for back in range(1, PRIOR_YEARS + 1):
-        as_of = same_day_years_back(today, back)
-        got = await guarded(f"year{as_of[:4]}", _prior(as_of), None)
+        y = int(year) - back
+        got = await guarded(f"year{y}", _whole(y), None)
         if got is None:
             continue
-        entry = {"year": int(as_of[:4]), "asOf": as_of, "months": got["months"]}
-        # Each earlier year is also read whole. The books are closed with
-        # entries dated at the very end of December (depreciation, officers'
-        # pay), so "2025 to this day" and "2025" can be far apart. The year
-        # view of the profit and loss and the net-profit card compare with the
-        # whole year, the figure QuickBooks' own annual report shows.
-        if as_of.endswith("-12-31"):
-            entry["fullMonths"] = got["months"]
-        else:
-            whole = await guarded(f"full{as_of[:4]}", _whole(as_of[:4]), None)
-            if whole is not None:
-                entry["fullMonths"] = whole["months"]
-        if not has_activity(entry.get("fullMonths") or got["months"]):
-            if "fullMonths" in entry:
-                break
-            continue   # the whole year did not arrive, so an empty stretch proves nothing
-        prior_years.append(entry)
+        if not has_activity(got["months"]):
+            break
+        # `fullMonths` and `asOf` are for a dashboard the browser cached before
+        # this shape: it read the year view from `fullMonths` and took the day
+        # in its headings from `asOf`.
+        prior_years.append({"year": y, "asOf": f"{y}-12-31", "months": got["months"], "fullMonths": got["months"]})
     clients = await guarded("topClients", _clients, None)
     cash = await guarded("cash", _cash, None)
     bills = await guarded("bills", _bills, None)
