@@ -522,6 +522,21 @@ def test_dashboard_is_scoped_to_the_signed_in_crew_member():
     flat_period = next(p for p in _dash(client, cookie, today="2027-05-04")["payouts"]["periods"] if p["start"] <= "2027-05-03" <= p["end"])
     assert any(x["flat"] and x["estimate"] == 1500.0 for x in flat_period["pending"])
 
+    # "Paid this year" goes by the day it was paid (in Central), whatever
+    # period the bill covers.
+    from backend.database import async_session
+
+    async def bills():
+        async with async_session() as db:
+            for n, (end, paid, amount) in enumerate([
+                    ("2028-12-31", datetime(2029, 1, 5, 18, tzinfo=timezone.utc), 100.0),
+                    ("2028-12-17", datetime(2029, 1, 1, 3, tzinfo=timezone.utc), 20.0)]):   # still Dec 31 in Central
+                db.add(models.PayoutBill(contact_id=C_A, period_start="2028-12-0%d" % (n + 1), period_end=end, amount=amount, qb_paid_at=paid))
+            await db.commit()
+    asyncio.run(bills())
+    assert _dash(client, cookie, today="2029-01-06")["payouts"]["ytdPaid"] == 100.0
+    assert _dash(client, cookie, today="2028-12-31")["payouts"]["ytdPaid"] == 20.0
+
     # The version endpoint hashes the very same payload.
     r = client.get("/api/crew-portal/dashboard/version?today=2027-03-01", cookies=_crew(cookie))
     assert r.status_code == 200 and r.json()["doc"] == d["_v"] and r.json()["app"]

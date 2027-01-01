@@ -470,9 +470,11 @@
   window.LTP_formatDateUS = function(iso) { var p = isoParts(iso); return p ? pad2(p.m + 1) + "/" + pad2(p.d) + "/" + p.y : ""; };
   // Typed text → ISO; "" for an emptied field (a deliberate clear); null when
   // it is not a date. Two-digit years are 20xx; month/day alone is `refYear`
-  // (this year when omitted). A day the month does not have (2/30) is
-  // rejected rather than rolled.
-  window.LTP_parseTypedDate = function(text, refYear) {
+  // (this year when omitted). Over New Year that would be eleven months back:
+  // "1/5" typed in December, or into a field on a December month, is next
+  // January. `refMonth` (0-11) is the month to judge that by. A day the month
+  // does not have (2/30) is rejected rather than rolled.
+  window.LTP_parseTypedDate = function(text, refYear, refMonth) {
     var t = String(text == null ? "" : text).trim();
     if (!t) return "";
     var y, mo, d;
@@ -482,7 +484,12 @@
       m = /^(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2}|\d{4}))?$/.exec(t);
       if (!m) return null;
       mo = +m[1]; d = +m[2];
-      y = m[3] == null ? (refYear || window.LTP_todayDate().getFullYear()) : (m[3].length === 2 ? 2000 + (+m[3]) : +m[3]);
+      if (m[3] == null) {
+        var now = window.LTP_todayDate();
+        y = refYear || now.getFullYear();
+        if (refMonth == null && !refYear) refMonth = now.getMonth();
+        if (refMonth != null && refMonth - (mo - 1) >= 10) y++;
+      } else y = m[3].length === 2 ? 2000 + (+m[3]) : +m[3];
     }
     if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900 || y > 2200) return null;
     var iso = window.LTP_isoFromParts(y, mo - 1, d);
@@ -535,7 +542,7 @@
     // Typed text publishes when it parses and reverts when it does not.
     function commitDraft() {
       if (draft === null) return;
-      var parsed = window.LTP_parseTypedDate(draft, view ? view.y : undefined);
+      var parsed = window.LTP_parseTypedDate(draft, view ? view.y : undefined, view ? view.m : undefined);
       setDraft(null);
       if (parsed !== null) publish(parsed);
     }
