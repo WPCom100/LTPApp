@@ -910,6 +910,11 @@ Short dates come from `window.LTP_formatDateShort` / `LTP_formatDateRangeShort`
 (`components/domain-util.js`), which build from the ISO parts so a bare
 `YYYY-MM-DD` stays the calendar day it names in every timezone.
 
+**Quote and invoice numbers** (`2027-001`) are stored in `doc_number`, given once by
+the server when the document is created and restarted at 001 each year
+(`backend/doc_numbers.py`). Show them with `LTP_QUOTE_REF` / `LTP_INVOICE_REF` or
+`pdf_generator.doc_ref`; never build one from `id` or the current date.
+
 **Everything runs on Central time**, daylight saving included, whatever zone the
 device or the server is in. In the browser, take today from `window.LTP_todayISO()`,
 the time of day from `LTP_nowTime()`, a stored timestamp through

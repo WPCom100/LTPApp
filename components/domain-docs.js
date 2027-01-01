@@ -42,8 +42,24 @@ window.LTP_RATE_TYPE_QTY = { day: "days", half: "half days", hourly: "hours", ot
 // hint can compare against. A flat or cancellation line carries a typed amount.
 window.LTP_isTierRateType = function(rt) { var t = rt || "day"; return t === "day" || t === "half" || t === "hourly" || t === "ot"; };
 
+// Quote and invoice numbers ("2027-001") are stored on the document, given once
+// at creation and restarted each year (backend/doc_numbers.py). This mirrors
+// its next_number so a new document shows its number before the save returns;
+// the server's answer wins. dateISO: today for a quote, the invoice date for an
+// invoice. The date + id fallbacks in the two REF helpers below are only for a
+// document that has no number yet.
+window.LTP_nextDocNumber = function(docs, dateISO) {
+  var year = (dateISO || window.LTP_todayISO()).substring(0, 4), top = 0;
+  (docs || []).forEach(function(d) {
+    var m = /^(\d{4})-(\d+)$/.exec((d && d.docNumber) || "");
+    if (m && m[1] === year) top = Math.max(top, Number(m[2]));
+  });
+  return year + "-" + String(top + 1).padStart(3, "0");
+};
+
 window.LTP_INVOICE_REF = function(inv) {
   if (!inv) return "INV-?";
+  if (inv.docNumber) return "INV-" + inv.docNumber;
   var year = (inv.invoiceDate || "").substring(0, 4) || window.LTP_todayISO().substring(0, 4);
   var num = String(inv.id || 0).padStart(3, "0");
   return "INV-" + year + "-" + num;
@@ -1048,6 +1064,7 @@ window.LTP_QUOTE_TOTALS = function(q) {
 };
 
 window.LTP_QUOTE_REF = function(q) {
+  if (q.docNumber) return "Q-" + q.docNumber;
   var year = (q.createdDate || "").substring(0, 4) || window.LTP_todayISO().substring(0, 4);
   return "Q-" + year + "-" + String(q.id).padStart(3, "0");
 };

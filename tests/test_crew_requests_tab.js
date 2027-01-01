@@ -64,6 +64,9 @@ function named(tree, name) { return walk(tree).filter((n) => typeof n.type === "
 
 // ── The page around the tab ───────────────────────────────────────────────────
 require("./_load_domain.js").loadDomain(global.window || {});
+// The list leaves the year off dates in the current one; hold "now" still so
+// these expectations survive New Year.
+window.LTP_todayDate = () => new Date(2026, 9, 20);
 let MOBILE = false;
 window.LTP_useIsMobile = function () { return MOBILE; };
 window.LTPRouter = { navigate: function () {} };

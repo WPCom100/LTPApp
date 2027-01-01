@@ -54,7 +54,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 from sqlalchemy import delete, select
 
-from backend import flows, models
+from backend import doc_numbers, flows, models
 from backend.auth_deps import SESSION_COOKIE_NAME, hash_session_token
 from backend.database import async_session
 from backend.pdf_generator import _calc_totals, doc_ref
@@ -203,6 +203,12 @@ def _by_id(rows, rid, what):
         if r.get("id") == rid:
             return r
     raise WriteError(f"No {what} with id {rid}.")
+
+
+def _next_number(docs, kind: str, invoice_date: str | None = None) -> str:
+    """The number the server will give the next quote or invoice, for previews
+    and history entries; the stored one is assigned on save."""
+    return doc_numbers.next_number((d.get("docNumber") for d in docs), doc_numbers.year_for(kind, invoice_date))
 
 
 def _next_id(rows) -> int:
@@ -1291,6 +1297,7 @@ async def tool_create_quote(args, grant, user):
         draft = {**blank, **fields}
         quotes = await ctx.list("quotes")
         draft["id"] = _next_id(quotes)
+        draft["docNumber"] = _next_number(quotes, "quote")
         rec = await ctx.run("save_quote", {"clean": blank, "draft": draft, "projects": await ctx.list("projects"),
                                            "companies": await ctx.list("companies")})
         doc = rec["doc"]
@@ -1494,6 +1501,7 @@ async def tool_add_schedule_labor(args, grant, user):
         cat = await ctx.catalogs("services", "clientRates", "contacts")
         res = await ctx.run("labor_document", {"project": project, "catalogs": cat, "projects": await ctx.list("projects"),
                                                "kind": kind, "grouping": grouping, "target": target, "newId": new_id,
+                                               "newNumber": None if target else _next_number(docs, kind),
                                                "appendAnyway": bool(args.get("append_anyway"))})
         doc = res["doc"]
         _mark_new((target or {}).get("activity"), doc.get("activity"))
@@ -1520,7 +1528,8 @@ async def tool_create_invoice_from_quote(args, grant, user):
         new_id = None if target else _next_id(invoices)
         res = await ctx.run("invoice_from_quote", {"quote": quote, "deliverAll": bool(args.get("mark_all_delivered")),
                                                    "projects": await ctx.list("projects"), "target": target,
-                                                   "invoices": invoices, "newId": new_id})
+                                                   "invoices": invoices, "newId": new_id,
+                                                   "newNumber": None if target else _next_number(invoices, "invoice")})
         inv, q2 = res["invoice"], res["quote"]
         _mark_new((target or {}).get("activity"), inv.get("activity"))
         _mark_new(quote.get("activity"), q2.get("activity"))
@@ -1566,6 +1575,7 @@ async def tool_create_invoice(args, grant, user):
         draft = {**blank, **{k: start[k] for k in ("invoiceDate", "dueDate")}, **fields}
         invoices = await ctx.list("invoices")
         draft["id"] = _next_id(invoices)
+        draft["docNumber"] = _next_number(invoices, "invoice", draft.get("invoiceDate"))
         rec = await ctx.run("save_invoice", {"clean": blank, "draft": draft, "projects": await ctx.list("projects"),
                                              "companies": await ctx.list("companies")})
         doc = rec["doc"]

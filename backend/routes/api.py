@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 from sqlalchemy.orm import undefer
 from backend.database import async_session, get_db
-from backend import crew_integrity, livesync, models, payouts, project_status, rental_bookings
+from backend import crew_integrity, doc_numbers, livesync, models, payouts, project_status, rental_bookings
 from backend.auth_deps import load_session_user, require_session, require_admin
 from backend.sanitize import email_html
 from backend.validators import validate
@@ -84,6 +84,8 @@ _READONLY_COLS = {
     # Set by the server when a completed project is reopened
     # (backend/project_status.py).
     "completion_hold",
+    # The quote/invoice number, given once at create (backend/doc_numbers.py).
+    "doc_number",
 }
 
 
@@ -581,6 +583,8 @@ def _crud_routes(router, path, model_cls, has_activity: bool):
         # token-bearing entities (Quote, Invoice). SECURITY_REVIEW.md H3.
         if hasattr(row, "share_token") and not getattr(row, "share_token"):
             row.share_token = secrets.token_urlsafe(32)
+        if model_cls in (models.Quote, models.Invoice):
+            await doc_numbers.assign(db, row)
         db.add(row)
         await db.flush()
         # A project that names a venue teaches the venue memory (above).

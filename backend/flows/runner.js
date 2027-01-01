@@ -446,7 +446,7 @@ const OPS = {
       }
     }
     const doc = w.LTP_laborDocument({ kind: inp.kind, project, projects: inp.projects || [], sections, target: inp.target || null,
-      newId: inp.newId, shareToken: inp.kind === "invoice" && !inp.target ? w.LTP_genShareToken() : undefined, dueDate: inp.dueDate });
+      newId: inp.newId, newNumber: inp.newNumber, shareToken: inp.kind === "invoice" && !inp.target ? w.LTP_genShareToken() : undefined, dueDate: inp.dueDate });
     return { doc, sections: sections.map((s) => ({ label: s.label, lines: s.items.length })) };
   },
 
@@ -462,7 +462,7 @@ const OPS = {
       fail("that invoice can't take these lines: it has to be a draft for the same client");
     }
     const res = w.LTP_invoiceFromQuote({ quote, data, projects: inp.projects || [], target: inp.target || null,
-      newId: inp.newId, shareToken: inp.target ? undefined : w.LTP_genShareToken(), dueDate: inp.dueDate });
+      newId: inp.newId, newNumber: inp.newNumber, shareToken: inp.target ? undefined : w.LTP_genShareToken(), dueDate: inp.dueDate });
     return { invoice: res.invoice, quote: res.quote, allInvoiced: res.allInvoiced, discountNote: data.discountNote || null };
   },
 
