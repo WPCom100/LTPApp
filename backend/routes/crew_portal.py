@@ -70,7 +70,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend import crew_auth, crew_integrity, gmail, livesync, models, payouts
 from backend.auth_deps import require_admin, require_session
-from backend.business_time import business_today
+from backend.business_time import business_date, business_today
 from backend.database import get_db
 from backend.email_compose import (
     _CTA_ORANGE, _email_brand, _paragraphs_to_html, _render_signature, crew_origin, email_shell,
@@ -1011,10 +1011,12 @@ async def _payouts_section(db, contact, projects, contacts_by_id, settings, toda
             "bill": bill_out,
         })
 
+    # "Paid this year" goes by the day the bill was paid, not the period it
+    # covers: a period that ends in late December is paid in January.
     year = today[:4]
     ytd = payouts.js_round2(sum(
         (b.amount or 0.0) for b in bills
-        if b.qb_paid_at and (b.period_end or "")[:4] == year))
+        if b.qb_paid_at and business_date(b.qb_paid_at)[:4] == year))
     all_pending = payouts.js_round2(sum(p["pendingEstimate"] for p in periods))
     return {"configured": True, "anchor": anchor, "lengthDays": length, "payDayOffsetDays": offset,
             "periods": periods, "ytdPaid": ytd, "pendingEstimate": all_pending}

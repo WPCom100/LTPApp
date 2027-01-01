@@ -489,7 +489,10 @@
 // restarts at 001 each year, instead of one worked out from today's year.
 // domain-docs.js, domain-flows.js, domain-labor-sync.js, quotes-list.js,
 // quotes-builder.js, schedule-builder.js, invoices.js.
-var CACHE_VERSION = 'ltp-shell-v136';
+// v137: New Year fixes. Month/day typed without a year in December lands in
+// next January, not last; a one-day period on the dashboard reads "Jan 1".
+// ui.js, dashboard-model.js.
+var CACHE_VERSION = 'ltp-shell-v137';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',

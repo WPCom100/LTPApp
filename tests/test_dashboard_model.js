@@ -291,6 +291,8 @@ const QBO = {
   eq("no earlier year: nothing to compare", [D.plPeriod(Object.assign({}, QBO, { priorYears: [] }), "month").rows.income, D.plPeriod(Object.assign({}, QBO, { priorYears: [] }), "month").prevYear],
     [{ cur: 90737, prev: null, change: null, pct: "" }, null]);
   eq("no figures: no table", [D.plPeriod({ connected: false }, "month"), D.plPeriod(null, "month")], [null, null]);
+  const jan1 = { asOf: "2027-01-01", months: [m("2027-01", 0, 0, 0, 0)], priorYears: [{ year: 2026, asOf: "2026-01-01", months: [], fullMonths: [m("2026-12", 50, 0, 0, 20)] }] };
+  eq("January 1 is one day, not a span", [D.plPeriod(jan1, "month").head, D.plPeriod(jan1, "month").prevHead, D.plPeriod(jan1, "year").prevHead, D.plChart(jan1, "year").months[0].tableLabel], ["Jan 1, 2027", "Jan 1, 2026", "2026", "Jan 1"]);
   const feb = D.plPeriod({ asOf: "2026-02-10", months: QBO.months.slice(0, 2), priorYears: [] }, "quarter");
   eq("a quarter starts on its first month", [feb.head, feb.from, feb.to], ["Jan 1\u2013Feb 10, 2026", 0, 1]);
 }

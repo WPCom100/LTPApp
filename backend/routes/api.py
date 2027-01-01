@@ -13,6 +13,7 @@ from sqlalchemy.orm import undefer
 from backend.database import async_session, get_db
 from backend import crew_integrity, doc_numbers, livesync, models, payouts, project_status, rental_bookings
 from backend.auth_deps import load_session_user, require_session, require_admin
+from backend.business_time import business_date
 from backend.sanitize import email_html
 from backend.validators import validate
 from backend.email_validate import parse_recipients, RecipientError
@@ -86,6 +87,8 @@ _READONLY_COLS = {
     "completion_hold",
     # The quote/invoice number, given once at create (backend/doc_numbers.py).
     "doc_number",
+    # Read off created_at for quotes (_row_to_dict).
+    "created_date",
 }
 
 
@@ -197,6 +200,11 @@ def _row_to_dict(row):
             continue
         val = getattr(row, col.name)
         d[_snake_to_camel(col.name)] = val
+    # The day a quote was created, which the quote screens show. Without it they
+    # had no date and fell back to today's. It maps to no column, so a client
+    # echoing it back changes nothing.
+    if isinstance(row, models.Quote):
+        d["createdDate"] = business_date(row.created_at)
     d["_rev"] = _row_rev(d)
     return d
 

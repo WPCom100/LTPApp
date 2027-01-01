@@ -556,6 +556,7 @@
   }
 
   function spanHead(from, last, d, y) {
+    if (from === last && d === 1) return MONTHS[from] + " 1, " + y;
     return MONTHS[from] + " 1\u2013" + (from === last ? "" : MONTHS[last] + " ") + d + ", " + y;
   }
   function lastDayOfMonth(y, m) { return new Date(y, m + 1, 0, 12).getDate(); }
@@ -644,7 +645,7 @@
       return { index: i, label: label, short: label.charAt(0), has: has, lit: i >= per.from && i <= per.to,
         // The month in progress says so, so half a month is not read as a whole one.
         title: MONTHS_LONG[i] + " " + per.year + (has && i === per.to ? ", to the " + ordinal(asOfDay) : ""),
-        tableLabel: label + (has && i === per.to ? " 1\u2013" + asOfDay : ""),
+        tableLabel: label + (has && i === per.to ? (asOfDay === 1 ? " 1" : " 1\u2013" + asOfDay) : ""),
         income: has ? num(m.income) : 0, direct: direct, overhead: overhead, costs: direct + overhead, net: has ? num(m.net) : 0 };
     });
     var top = 0, gain = 0, loss = 0;
