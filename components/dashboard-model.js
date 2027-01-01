@@ -536,8 +536,9 @@
 
   // ── Profit & loss ────────────────────────────────────────────────────────
   // `qbo` is GET /api/qbo/dashboard (backend/qbo_reports.py): this year's
-  // months up to today, and for each earlier year the same stretch, January 1
-  // to the same calendar day, so a year-to-date never meets a full year.
+  // months up to today, and each earlier year whole, January to December.
+  // Only the current period is ever "so far"; what it is compared with is the
+  // complete month, quarter or year (Landry, 2027-01-01).
   var PL_KEYS = ["income", "direct", "gross", "overhead", "other", "net"];
   function plOf(months) {
     var t = { income: 0, direct: 0, gross: 0, overhead: 0, other: 0, net: 0 };
@@ -559,25 +560,44 @@
     if (from === last && d === 1) return MONTHS[from] + " 1, " + y;
     return MONTHS[from] + " 1\u2013" + (from === last ? "" : MONTHS[last] + " ") + d + ", " + y;
   }
-  function lastDayOfMonth(y, m) { return new Date(y, m + 1, 0, 12).getDate(); }
 
-  // The table beside the chart, for "month" | "quarter" | "year". Month and
-  // quarter set the period so far against the same days one year earlier. The
-  // year view sets the year so far against ALL of last year: the books are
-  // closed with entries dated on the last days of December (depreciation,
-  // officers' pay), so "last year to this day" is not a figure anyone
-  // recognises, and the whole year is the one QuickBooks' annual report shows.
-  // `prevHead` says which it is, so the column never passes one off as the other.
+  // An earlier year's months, January to December. (`fullMonths` is the same
+  // list under the name an older server gave it.)
+  function wholeYear(py) { return (py && (Array.isArray(py.fullMonths) ? py.fullMonths : py.months)) || []; }
+  // True when the period ending with month `end` of that year falls before the
+  // books begin: it is the oldest year held and nothing is posted in it up to
+  // then. (The books start in June 2024: January 2024 is not a month with no
+  // income, it is a month QuickBooks has nothing for, and is left out.)
+  function beforeBooks(qbo, py, end) {
+    var oldest = ((qbo && qbo.priorYears) || []).reduce(function(a, b) { return !a || (b && b.year < a.year) ? b : a; }, null);
+    if (!py || py !== oldest) return false;
+    return !monthsFrom(wholeYear(py), 0, end).some(function(m) {
+      return ["income", "cogs", "expenses", "other", "net"].some(function(k) { return Math.abs(num(m[k])) >= 0.005; });
+    });
+  }
+  // A complete period by name: "Jan 2026", "Jan–Mar 2026", "2026".
+  function wholeHead(from, end, y) {
+    if (from === 0 && end === 11) return String(y);
+    return MONTHS[from] + (end === from ? "" : "\u2013" + MONTHS[end]) + " " + y;
+  }
+
+  // The table beside the chart, for "month" | "quarter" | "year". Only the
+  // current period is "so far" (Jan 1–14, 2027). The column beside it is the
+  // WHOLE same period one year earlier (all of January 2026, all of its first
+  // quarter, all of 2026), never that period cut off at today's date: a
+  // cut-off figure is one nobody recognises and no QuickBooks report shows.
+  // `prevHead` names the complete period, so it is never taken for a partial one.
   function plPeriod(qbo, period) {
     var asOf = (qbo && qbo.asOf) || "";
     if (!isISO(asOf)) return null;
     var p = parts(asOf), last = p.m;
     var from = period === "year" ? 0 : (period === "quarter" ? last - (last % 3) : last);
+    var end = period === "year" ? 11 : (period === "quarter" ? from + 2 : last);
     var cur = plOf(monthsFrom(qbo.months, from, last));
     var py = priorYear(qbo, p.y - 1);
-    var whole = period === "year" && py && Array.isArray(py.fullMonths);
-    var prev = !py ? null : (whole ? plOf(py.fullMonths) : plOf(monthsFrom(py.months, from, last)));
-    var prevHead = !py ? "" : (whole ? String(py.year) : spanHead(from, last, parts(isISO(py.asOf) ? py.asOf : asOf).d, py.year));
+    if (beforeBooks(qbo, py, end)) py = null;
+    var prev = py ? plOf(monthsFrom(wholeYear(py), from, end)) : null;
+    var prevHead = py ? wholeHead(from, end, py.year) : "";
     var rows = {};
     PL_KEYS.forEach(function(k) {
       var c = cur[k], v = prev ? prev[k] : null;
@@ -585,33 +605,28 @@
       rows[k] = { cur: c, prev: v, change: prev ? c - v : null,
         pct: ch ? (ch.up ? (ch.pct === 0 ? "" : "+") : "\u2212") + ch.pct + "%" : "" };
     });
-    return { period: period, from: from, to: last, year: p.y, prevYear: py ? py.year : null, prevHead: prevHead, prevWhole: !!whole,
+    return { period: period, from: from, to: last, year: p.y, prevYear: py ? py.year : null, prevHead: prevHead,
       head: spanHead(from, last, p.d, p.y), rows: rows };
   }
 
   // The two headline figures and their year lines. Income is this month so far
-  // against the same days of every earlier year held: a line says
-  // "2025, to Dec 29" until the month is complete, so it is never read as the
-  // whole month. Net profit is this year so far against each WHOLE earlier
-  // year, as the year view of the table does, so the two agree and both match
-  // QuickBooks' annual report; a year whose whole figure did not arrive falls
-  // back to the same days and says so in its label.
+  // against the WHOLE same month of every earlier year held ("Jan 2026"); net
+  // profit is this year so far against each whole earlier year ("2026"). As in
+  // the table, only the current figure is "so far", and the two agree with it.
   function headline(qbo) {
     var asOf = (qbo && qbo.asOf) || "";
     if (!isISO(asOf)) return null;
     var p = parts(asOf);
-    var monthDone = p.d === lastDayOfMonth(p.y, p.m), yearDone = monthDone && p.m === 11;
-    var upTo = ", to " + MONTHS[p.m] + " " + p.d;
-    function build(from, key, done, whole) {
+    function build(from, end, key) {
       var cur = plOf(monthsFrom(qbo.months, from, p.m))[key];
-      var years = ((qbo.priorYears) || []).slice().sort(function(a, b) { return b.year - a.year; }).map(function(py) {
-        if (whole && Array.isArray(py.fullMonths)) return { year: py.year, label: String(py.year), value: plOf(py.fullMonths)[key] };
-        return { year: py.year, label: py.year + (done ? "" : upTo), value: plOf(monthsFrom(py.months, from, p.m))[key] };
-      });
+      var years = ((qbo.priorYears) || []).slice().sort(function(a, b) { return b.year - a.year; })
+        .filter(function(py) { return !beforeBooks(qbo, py, end); }).map(function(py) {
+          return { year: py.year, label: wholeHead(from, end, py.year), value: plOf(monthsFrom(wholeYear(py), from, end))[key] };
+        });
       var last = years.filter(function(y) { return y.year === p.y - 1; })[0];
       return { value: cur, change: last ? change(cur, last.value) : null, years: years };
     }
-    return { income: build(p.m, "income", monthDone), net: build(0, "net", yearDone, true) };
+    return { income: build(p.m, p.m, "income"), net: build(0, 11, "net") };
   }
 
   // A round axis: four equal steps that reach `max`, the step one of
