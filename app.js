@@ -695,6 +695,7 @@ function LTPSignedInApp(props) {
         ),
         h("div", { style: { display: "flex", alignItems: "center", gap: 14 } },
           !isMobile && h("span", { ref: clockRef, style: { fontSize: "11px", color: B.textMut } }),
+          window.LTPConnectionLights && h(window.LTPConnectionLights, { isAdmin: isAdmin, isMobile: isMobile, nav: nav }),
           h(LTPUserMenu, { user: props.authUser }))
       ),
       // The quote builder manages its own internal scroll (overflow:hidden);

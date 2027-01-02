@@ -496,7 +496,10 @@
 // period it is compared with is whole: the P&L's Month and Quarter views head
 // their column "Jan 2026" / "Jan–Mar 2026", and Income this month lists the
 // whole month of each earlier year. dashboard-model.js, dashboard.js.
-var CACHE_VERSION = 'ltp-shell-v138';
+// v139: connection status lights at the right of the top bar (QuickBooks, the
+// signed-in user's Google, live updates). index.html gained a script tag
+// (components/connection-lights.js); app.js and live-sync.js changed with it.
+var CACHE_VERSION = 'ltp-shell-v139';
 
 var SAME_ORIGIN_PRECACHE = [
   '/',

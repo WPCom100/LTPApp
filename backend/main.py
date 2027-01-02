@@ -26,6 +26,7 @@ from backend.routes.crew import crew_public_router, crew_admin_router
 from backend.routes.crew_portal import crew_portal_router, crew_portal_admin_router
 from backend.routes.email import email_router
 from backend.routes.qbo import qbo_router
+from backend.routes.connections import connections_router
 from backend.routes.push import push_router
 from backend.routes.scan import scan_router
 from backend.mcp_auth import grants_router as mcp_grants_router
@@ -673,6 +674,9 @@ app.include_router(email_router)
 # QuickBooks Online: admin-managed company connection + invoice push.
 # Session/admin-gated; see backend/routes/qbo.py.
 app.include_router(qbo_router)
+# Connection status lights in the top bar (QuickBooks + the signed-in user's
+# Google). Session-gated, non-secret; see backend/routes/connections.py.
+app.include_router(connections_router)
 # Web Push: session-gated subscription management under /api/push/*. Sending
 # lives in backend/webpush.py, fired inline from event sites. See backend/routes/push.py.
 app.include_router(push_router)
