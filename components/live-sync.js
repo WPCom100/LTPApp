@@ -388,6 +388,9 @@
     status: function() {
       return {
         connected: !!source, polling: polling, sseFailures: sseFailures,
+        // `connected` is true from the moment a stream is REQUESTED; `live` only
+        // once it is actually open (the top-bar status light reads this one).
+        live: !!(source && source.readyState === 1),
         seeded: seeded, appVersion: appVersion, stamps: Object.assign({}, stamps),
         subscribers: Object.keys(listeners).reduce(function(acc, k) {
           if (listeners[k].length) acc[k] = listeners[k].length;
